@@ -1,0 +1,23 @@
+SALINAN CADANGAN SIM-BEZAKAT
+Sumber: C:\Users\Pasha\Downloads\sim-bezakat-main.zip (dipilih pengguna, 2 Desember 2026).
+Folder pembungkus sim-bezakat-main di dalam ZIP tidak digandakan.
+
+Struktur sumber dipertahankan:
+- sim-bezakat-github: aplikasi PHP yang aktif; migrasi sampai 015 tersedia.
+- sim-bezakat-source: frontend Next.js lama, disimpan sebagai bagian cadangan.
+- Dokumentasi dan aset sumber tetap disertakan.
+- .tmp dikecualikan sebagai state sementara.
+- Metadata .figma yang berasal dari source tetap dipertahankan; tidak menjalankan integrasi Figma.
+
+Penyesuaian khusus kemasan:
+- .gitignore root diperkuat untuk rahasia, upload, sesi, log, cache, dan backup database.
+- Ditambahkan sim-bezakat-github/.env.example tanpa password.
+- Ditambahkan storage/.gitkeep agar direktori sesi lokal tersedia.
+- Tidak ada .env.local atau kredensial dari komputer yang disalin.
+- Kode aplikasi dan konfigurasi vercel.json disalin tanpa perubahan.
+
+Repository Git ini baru, tanpa riwayat commit/remote sumber.
+Belum ada commit, push, atau publish.
+Periksa Changes di GitHub Desktop sebelum membuat commit sendiri.
+Jangan menjalankan migration ulang pada database yang sudah menggunakannya.
+Vercel dan Neon tidak diubah dalam penyiapan cadangan ini.

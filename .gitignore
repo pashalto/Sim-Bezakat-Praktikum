@@ -1,0 +1,67 @@
+node_modules/
+dist/
+build/
+.cache/
+.env*
+.vite/
+vite.config.*.timestamp-*
+*.tsbuildinfo
+*-debug.log*
+logs/
+*.log
+.claude-replay.*
+.tmp-*
+/.figma/design-context/
+
+# Platform-managed agentplat state, not project source. In the
+# client-initiated single-repo workspace layout (make's `Path: "."` spec) the
+# repo root IS the workspace root, so these land inside this repo rather than
+# beside it.
+/.plugins/
+/.opencode-skills/
+
+
+# Perlindungan salinan cadangan: rahasia dan state lokal tidak dipublikasikan.
+.env
+.env.*
+!.env.example
+**/.git/
+.pnpm-store/
+.next/
+.vercel/
+.tmp/
+tmp/
+temp/
+sessions/
+storage/*
+**/storage/*
+!**/storage/.gitkeep
+uploads/
+public/uploads/
+public/media/
+media/
+finance-files/
+public/finance-files/
+*.log
+*.dump
+*.backup
+*.sql.gz
+*.sql.zip
+*dump*.sql
+*backup*.sql
+*.sqlite
+*.sqlite3
+*.db
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+.pgpass
+.npmrc
+*.local.json
+credentials*.json
+service-account*.json
