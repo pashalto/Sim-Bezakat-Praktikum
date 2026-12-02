@@ -133,17 +133,34 @@ function finance_resubmit_input(array $input): array {
 function finance_resubmit(array $user): never {
     if ($user['role'] !== 'awardee') throw new PortalError(403, 'Hanya awardee yang dapat mengirim ulang berkas keuangan.');
     $input = finance_resubmit_input(request_body());
+    $note = $input['revisionNote'] !== '' ? $input['revisionNote'] : 'Mengunggah ulang berkas perbaikan dokumen keuangan.';
     try {
         $result = sql_json(
             'SELECT sim_bezakat.portal_kirim_ulang_keuangan(?::bigint,?::bigint,?::text) AS submission',
-            [$user['id'], $input['periodId'], $input['revisionNote'] !== '' ? $input['revisionNote'] : null],
+            [$user['id'], $input['periodId'], $note],
             'submission'
         );
     } catch (PDOException $error) {
         $state = $error->errorInfo[0] ?? (string)$error->getCode();
+        if ($state === '42883') {
+            $drafts = sql_json('SELECT sim_bezakat.portal_daftar_draf(?) AS drafts', [$user['id']], 'drafts');
+            $draft = null;
+            foreach (is_array($drafts) ? $drafts : [] as $d) {
+                if ((string)($d['periodId'] ?? '') === $input['periodId']) { $draft = $d; break; }
+            }
+            if (!$draft || !isset($draft['version'])) {
+                throw new PortalError(404, 'Periode laporan tidak ditemukan atau di luar cakupan akun.');
+            }
+            $result = submit_report($user, [
+                'periodId' => $input['periodId'],
+                'version' => (int)$draft['version'],
+                'confirmed' => true,
+                'revisionNote' => $note,
+            ]);
+            json_response(['ok' => true, 'submission' => $result]);
+        }
         $msg = $error->getMessage();
         if ($state === '42501') throw new PortalError(403, 'Akun tidak memiliki akses untuk mengirim ulang berkas ini.');
-        if ($state === '42883') throw new PortalError(503, 'Migrasi database 019 belum diterapkan untuk kirim ulang revisi keuangan.');
         if ($state === '22023') throw new PortalError(422, 'Catatan perbaikan terlalu panjang atau tidak valid.');
         if ($state === '23514') {
             if (str_contains($msg, 'periode berjalan')) throw new PortalError(422, 'Unggah berkas keuangan periode berjalan (LPJ) terlebih dahulu sebelum mengirim ulang.');
