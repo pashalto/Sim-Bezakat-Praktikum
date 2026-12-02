@@ -20,7 +20,9 @@ Unggah KHS PDF privat kini tersedia dengan IPS/IPK manual, riwayat versi, serta 
 
 Pengajuan laporan memakai migrasi 016. Verifikasi KHS koordinator, pembacaan foto sesuai cakupan, serta gambar bukti laporan memakai migrasi 017. Database harus sesuai sebelum fitur ini digunakan. Jangan mengulang migrasi yang sudah diterapkan. Panduan project Vercel terpisah tersedia di `docs/VERCEL-PRAKTIKUM.txt`.
 
-**Batas fitur:** LAZ dan Kemenag memakai monitoring hanya baca. Konfirmasi uang bulanan merupakan simulasi dalam session, bukan catatan pembayaran PostgreSQL. Metadata berkas dalam seed tidak berarti file fisiknya tersedia.
+Konfirmasi penerimaan uang bulanan kini disimpan di PostgreSQL per awardee dan periode. Profil dan foto koordinator juga tersimpan permanen. Sebelum memakai revisi ini, terapkan migrasi 019 yang sudah dikoreksi jika skema masih versi 18, kemudian 020. Lihat [panduan perbaikan konfirmasi dan profil koordinator](docs/ALLOWANCE-STAFF-FIX.md), termasuk perintah PowerShell dan pengujian terisolasi.
+
+**Batas fitur:** LAZ dan Kemenag memakai monitoring hanya baca. Konfirmasi penerimaan oleh awardee bukan bukti transfer atau pembayaran oleh pengelola. Metadata berkas dalam seed tidak berarti file fisiknya tersedia.
 
 ## Kebutuhan dan dependensi
 

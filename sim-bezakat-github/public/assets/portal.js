@@ -350,11 +350,15 @@ document.addEventListener('click',async event=>{
    case 'clear-draft':await save(true);break;
    case 'receipt-dialog':$('#receipt-dialog-title').closest('dialog').showModal();break;
    case 'confirm-receipt':{
-     if(data.preview){toast('Konfirmasi ini hanya simulasi pada versi asal.');button.closest('dialog').close();break;}
+     if(data.preview){toast('Pratinjau tidak menyimpan konfirmasi. Silakan masuk menggunakan akun awardee.');button.closest('dialog').close();break;}
      const targetPeriodId=button.dataset.receiptPeriod||data.period?.id||data.drafts.find(d=>d.isOpen)?.periodId;
      if(!targetPeriodId)throw new Error('Periode konfirmasi tidak ditemukan.');
      button.disabled=true;
-     try{await api('receipt','POST',{periodId:targetPeriodId});location.reload();}finally{button.disabled=false;}
+     try{
+       const result=await api('receipt','POST',{periodId:String(targetPeriodId)});
+       if(result.ok!==true||result.receipt?.allowanceReceived!==true||result.receipt.periodId!==String(targetPeriodId))throw new Error('Penyimpanan konfirmasi belum dapat dipastikan. Muat ulang lalu periksa kembali.');
+       location.reload();
+     }finally{button.disabled=false;}
      break;
    }
    case 'add-activity':{

@@ -36,7 +36,7 @@ function profile_photo(array $user, string $method): never {
             http_response_code(200);
             header('Content-Type: '.$photo['mime']);
             header('Content-Length: '.strlen($bytes));
-            header('Cache-Control: private, max-age=300');
+            header('Cache-Control: private, no-store');
             echo $bytes;
             exit;
         }

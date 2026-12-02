@@ -67,6 +67,7 @@ require __DIR__.'/coordinator.php';
 require __DIR__.'/khs.php';
 require __DIR__.'/render.php';
 require __DIR__.'/contexts.php';
+require __DIR__.'/allowance.php';
 
 function json_response(mixed $data, int $status=200): never {
     if(session_status()===PHP_SESSION_ACTIVE&&!session_write_close())throw new PortalError(503,'Sesi belum berhasil disimpan.');

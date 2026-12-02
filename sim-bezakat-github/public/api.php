@@ -66,22 +66,7 @@ try{
         finance_download($user);
     }
     if($action==='receipt'&&$method==='POST'){
-        $input=request_body();$session=portal_session($user);
-        if($user['role']!=='awardee')throw new PortalError(403,'Akses ditolak.');
-        $targetId=(string)($input['periodId']??'');
-        if(!preg_match('/^-?\d{1,18}$/D',$targetId))throw new PortalError(422,'Periode konfirmasi tidak valid.');
-        $period=null;
-        foreach($session['drafts'] as $d){
-            if((string)$d['periodId']===$targetId && (!empty($d['isOpen']) || !empty($d['reportId']))){$period=$d;break;}
-        }
-        if(!$period)throw new PortalError(409,'Periode konfirmasi belum tersedia atau sudah berakhir.');
-        $receipt=null;
-        try{
-            $receipt=sql_json('SELECT sim_bezakat.portal_konfirmasi_uang_bulanan(?::bigint,?::bigint) AS receipt',[$user['id'],$period['periodId']],'receipt');
-        }catch(PDOException $e){
-            if(($e->errorInfo[0]??'')!=='42883')throw $e;
-        }
-        $_SESSION['receipt'][$user['id'].':'.$period['periodId']]=true;
+        $receipt=confirm_allowance($user,request_body());
         json_response(['ok'=>true,'receipt'=>$receipt]);
     }
     if($action==='session'&&$method==='GET')json_response(portal_session($user));

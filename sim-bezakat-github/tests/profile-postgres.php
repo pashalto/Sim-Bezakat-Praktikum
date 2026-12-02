@@ -42,7 +42,7 @@ try {
     $input = array_intersect_key($original, array_flip([
         'fullName','birthPlace','birthDate','gender','identityAddress','domicileType','domicileAddress',
         'guardianName','guardianContact','phone','instagram','tiktok','facebook','twitter',
-        'universityId','studyProgram','studentNumber','studyLevel','profileVersion',
+        'universityId','sponsorId','studyProgram','studentNumber','studyLevel','profileVersion',
     ]));
     $input = array_replace($input, ['fullName'=>"Ayu O'Contoh",'birthPlace'=>'Bogor','identityAddress'=>'Alamat KTP fiktif',
         'domicileType'=>'Kos','domicileAddress'=>'Alamat domisili baru','guardianName'=>'Wali Uji',

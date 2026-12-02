@@ -1,5 +1,9 @@
 # Deploy PHP SIM-BEZAKAT ke Vercel dan PostgreSQL Neon
 
+## Pembaruan skema 019–020
+
+Untuk revisi konfirmasi uang bulanan dan profil/foto koordinator, baca [panduan khusus](ALLOWANCE-STAFF-FIX.md) terlebih dahulu. Skema yang diperlukan adalah versi 20. Jangan mengulang migrasi lama atau seed pada Neon yang sudah berisi data. Pengaturan role aplikasi dan TLS `verify-full` di panduan ini tetap berlaku.
+
 Perubahan ini hanya menyiapkan berkas lokal. Tidak ada commit, push, deploy, penambahan environment remote, atau perubahan database Neon yang dilakukan otomatis. Desain, CSS/font/ikon, serta alur laporan awardee dan pemeriksaan koordinator dipertahankan.
 
 ## Runtime dan pengaturan proyek Vercel

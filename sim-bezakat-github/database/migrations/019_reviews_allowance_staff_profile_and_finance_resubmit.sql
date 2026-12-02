@@ -547,7 +547,7 @@ WITH actor AS (
   LEFT JOIN foto_profil_awardee f ON f.id_awardee = a.id_awardee
   LEFT JOIN LATERAL (SELECT * FROM kontak_wali k WHERE k.id_awardee = a.id_awardee ORDER BY nomor_urut_kontak LIMIT 1) w ON true
 ), academics AS (
-  SELECT DISTINCT ON (r.id_riwayat_akademik) r.id_awardee::text AS "ownerId", r.semester, a.ips, a.ipk_kumulatif AS gpa,
+  SELECT DISTINCT ON (r.id_riwayat_akademik) r.id_awardee::text AS "ownerId", r.semester_ke AS semester, a.ips, a.ipk_kumulatif AS gpa,
     a.id_versi_akademik::text AS id, a.nama_berkas_khs AS name, a.ukuran_byte AS size, a.diajukan_pada AS "uploadedAt",
     CASE v.hasil_verifikasi WHEN 'terverifikasi' THEN 'approved' WHEN 'perlu_revisi' THEN 'revision' ELSE 'submitted' END AS status,
     v.catatan_pembinaan AS reason, t.ipk_kumulatif AS "verifiedGpa", t.ips AS "verifiedIps"

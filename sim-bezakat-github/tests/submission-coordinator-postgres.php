@@ -147,7 +147,7 @@ foreach ($rowA2['financeDocuments'] as $doc) {
 $revBatch[] = ['operation'=>'revise-report','target'=>'report','issues'=>[['questionId'=>'report','reason'=>'Perbaiki bagian Keluarga.']]];
 
 // K2 cannot review K1's awardee!
-it_reject(fn()=>review_reports($k2, ['reportId'=>$reportIdA2,'reviews'=>$revBatch]), ['42501'], 'K2 cannot review K1 awardee report');
+it_reject(fn()=>review_reports($k2, ['reportId'=>$reportIdA2,'reviews'=>$revBatch]), ['403'], 'K2 cannot review K1 awardee report');
 
 // K1 requests revision
 review_reports($k1, ['reportId'=>$reportIdA2,'reviews'=>$revBatch]);

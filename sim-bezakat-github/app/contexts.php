@@ -13,8 +13,7 @@ function view_context(string $name,array $v): array {
             return ['sectionIndex'=>$sectionIndex,'draft'=>$p,'confirmed'=>false,'saving'=>false,'deleting'=>false,'deleteError'=>'','eligible'=>$eligible,'canDelete'=>$eligible&&$entries,'section'=>$s,'review'=>$review,'locked'=>$locked,'issues'=>$review['issues']??[],'progress'=>report_completion($p),'persistDraft'=>true,'readOnly'=>$readOnly];
         case 'AllowanceConfirmationCard':
             $p=$v['period']??null;
-            $key=$p?$p['ownerId'].':'.$p['id']:null;
-            $confirmed=($p && ($p['allowanceReceived'] ?? null) === true) || ($key && isset($_SESSION['receipt'][$key]));
+            $confirmed=$p && ($p['allowanceReceived'] ?? null) === true;
             $periodLabel=$p ? helper('periodLabel', $p['month'], $p['year']) : '';
             return ['available'=>(bool)$p,'selected'=>false,'confirmed'=>$confirmed,'locked'=>!$p||$confirmed,'localReceipt'=>$confirmed,'periodLabel'=>$periodLabel];
         case 'GpaChart':

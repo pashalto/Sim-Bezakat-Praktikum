@@ -93,7 +93,10 @@ function save_staff_profile(array $user, array $input): array {
         $saved = sql_json('SELECT sim_bezakat.portal_simpan_profil_staf(?,?::jsonb) AS profile', [
             $user['id'], json_encode($clean, JSON_THROW_ON_ERROR),
         ], 'profile');
-        return is_array($saved) ? $saved : $clean;
+        if (!is_array($saved) || ($saved['accountId'] ?? null) !== (string)$user['id']) {
+            throw new PortalError(503, 'Database belum mengembalikan profil yang tersimpan. Muat ulang lalu periksa kembali.');
+        }
+        return $saved;
     } catch (PDOException $error) {
         $state = $error->errorInfo[0] ?? (string)$error->getCode();
         throw match ($state) {

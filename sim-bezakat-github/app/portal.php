@@ -83,7 +83,6 @@ function portal_session(array $user): array {
         $receipt=$receiptMap[$rKey]??null;
         $allowanceReceived=array_key_exists('allowanceReceived',$details??[])?$details['allowanceReceived']:null;
         if($allowanceReceived===null&&$receipt!==null)$allowanceReceived=db_bool($receipt['allowanceReceived']??false);
-        if($allowanceReceived===null&&isset($_SESSION['receipt'][$rKey]))$allowanceReceived=true;
         $allowanceConfirmedAt=$details['allowanceConfirmedAt']??($receipt['confirmedAt']??null);
         $periods[]=['id'=>$user['role']==='awardee'?(string)$entry['periodId']:$entry['ownerId'].':'.$entry['periodId'],'reportId'=>$details['reportId']??null,'ownerId'=>(string)$entry['ownerId'],'month'=>$entry['month'],'year'=>$entry['year'],'reportStatus'=>$status,'answers'=>$entry['answers']?:new stdClass(),'activities'=>$entry['activities'],'evidenceImages'=>$details['evidenceImages']??[],'sectionReviews'=>$review['sections']??new stdClass(),'financeDocuments'=>$finance,'reviewHistory'=>$details['reviewHistory']??[],'submittedAt'=>$details['submittedAt']??null,'profileSnapshot'=>$snapshotData,'allowanceReceived'=>$allowanceReceived,'allowanceConfirmedAt'=>$allowanceConfirmedAt];
     }
