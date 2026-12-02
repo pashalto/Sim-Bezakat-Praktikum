@@ -8,7 +8,7 @@ function validate_profile(array $input): array {
         'identityAddress'=>2000, 'domicileType'=>100, 'domicileAddress'=>2000,
         'guardianName'=>150, 'guardianContact'=>40, 'phone'=>40,
         'instagram'=>240, 'tiktok'=>240, 'facebook'=>240, 'twitter'=>240,
-        'universityId'=>19, 'studyProgram'=>150, 'studentNumber'=>100, 'studyLevel'=>50,
+        'universityId'=>19, 'sponsorId'=>19, 'studyProgram'=>150, 'studentNumber'=>100, 'studyLevel'=>50,
         'profileVersion'=>19,
     ];
     if (array_diff(array_keys($input), array_keys($limits)) || array_diff(array_keys($limits), array_keys($input))) {
@@ -31,13 +31,14 @@ function validate_profile(array $input): array {
         !in_array($input['gender'], ['L','P'], true)) {
         throw new PortalError(422, 'Tanggal lahir atau jenis kelamin tidak valid.');
     }
-    foreach (['profileVersion','universityId'] as $key) {
+    foreach (['profileVersion','universityId','sponsorId'] as $key) {
         if (!preg_match('/^(?:0|[1-9][0-9]{0,17})$/D', $input[$key]) &&
-            !($key === 'universityId' && preg_match('/^-[1-9][0-9]{0,17}$/D', $input[$key]))) {
-            throw new PortalError(422, 'Versi profil atau perguruan tinggi tidak valid.');
+            !(in_array($key, ['universityId','sponsorId'], true) && preg_match('/^-[1-9][0-9]{0,17}$/D', $input[$key]))) {
+            throw new PortalError(422, 'Versi profil, perguruan tinggi, atau lembaga penyantun tidak valid.');
         }
     }
     if ($input['universityId'] === '0') throw new PortalError(422, 'Pilih perguruan tinggi yang tersedia.');
+    if ($input['sponsorId'] === '0') throw new PortalError(422, 'Pilih lembaga penyantun (LAZ) yang tersedia.');
     return $input;
 }
 

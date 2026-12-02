@@ -21,7 +21,7 @@ $valid = [
     'identityAddress'=>'', 'domicileType'=>'Kos', 'domicileAddress'=>'Alamat fiktif',
     'guardianName'=>'Wali Contoh', 'guardianContact'=>'+62 000', 'phone'=>'000',
     'instagram'=>'@contoh', 'tiktok'=>'', 'facebook'=>'', 'twitter'=>'',
-    'universityId'=>'-1', 'studyProgram'=>'Statistika', 'studentNumber'=>'UJI-55', 'studyLevel'=>'S1',
+    'universityId'=>'-1', 'sponsorId'=>'-1', 'studyProgram'=>'Statistika', 'studentNumber'=>'UJI-55', 'studyLevel'=>'S1',
     'profileVersion'=>'0',
 ];
 profile_check(validate_profile($valid) === $valid, 'valid profile and apostrophe preserved');
@@ -31,7 +31,7 @@ foreach (['ownerId','id_akun','role','gpaValue','sponsor','registrationNumber','
     profile_check(profile_rejected($valid+[$key=>'other']), 'server-owned '.$key.' rejected');
 }
 foreach (['fullName'=>' ', 'guardianContact'=>'', 'domicileAddress'=>'', 'birthDate'=>'2025-02-29',
-    'gender'=>'X', 'universityId'=>'0', 'profileVersion'=>'-1', 'studentNumber'=>str_repeat('A',101)] as $key=>$value) {
+    'gender'=>'X', 'universityId'=>'0', 'sponsorId'=>'0', 'profileVersion'=>'-1', 'studentNumber'=>str_repeat('A',101)] as $key=>$value) {
     profile_check(profile_rejected(array_replace($valid,[$key=>$value])), 'invalid '.$key.' rejected');
 }
 profile_check(profile_rejected(array_replace($valid,['birthDate'=>(new DateTimeImmutable('tomorrow'))->format('Y-m-d')])), 'future birth date rejected');
@@ -91,4 +91,50 @@ $GLOBALS['preview'] = true;
 $htmlPreview = view('ProfilePage',['profile'=>$profile])->value;
 profile_check(str_contains($htmlPreview,'<fieldset disabled'), 'preview remains read-only');
 profile_check(str_contains($htmlPreview,'Institut Teknologi Bandung (ITB)') && str_contains($htmlPreview,'Universitas Islam Negeri Walisongo Semarang'), 'preview renders full university list');
+profile_check(str_contains($htmlPreview,'BAZNAS') && str_contains($htmlPreview,'LAZ ZIS INDOSAT'), 'preview renders full official LAZ list');
+$GLOBALS['preview'] = false;
+
+$lazCatalog = sponsor_catalog();
+profile_check(count($lazCatalog) === 19, 'official LAZ catalog contains 19 institutions');
+$mig018 = file_get_contents(ROOT.'/database/migrations/018_export_identity_and_laz_catalog.sql');
+$allLazInSql = true;
+foreach ($lazCatalog as $laz) {
+    if (!str_contains($mig018, "'".$laz['code']."'") || !str_contains($mig018, "'".$laz['name']."'")) {
+        $allLazInSql = false;
+        break;
+    }
+}
+profile_check($allLazInSql, 'migration 018 matches all 19 PHP catalog LAZ institutions');
+
+$lazDbOptions = array_map(static fn($laz, $i) => ['id' => (string)($i + 1), 'name' => $laz['name']], $lazCatalog, array_keys($lazCatalog));
+$profileWithLaz = profile_from(['ownerId'=>'-101','fullName'=>'Ayu Contoh','university'=>'Universitas Indonesia',
+    'universityId'=>'9','universityOptions'=>$dbOptions,'sponsor'=>'BAZNAS','sponsorId'=>'1','sponsorOptions'=>$lazDbOptions,
+    'studyProgram'=>'Statistika','registrationNumber'=>'BZI-251-0000055'] + $valid);
+$htmlLaz = view('ProfilePage', ['profile'=>$profileWithLaz,'connected'=>true])->value;
+$domLaz = new DOMDocument(); $domLaz->loadHTML('<?xml encoding="UTF-8">'.$htmlLaz);
+$xpathLaz = new DOMXPath($domLaz);
+profile_check($xpathLaz->query('//select[@name="sponsorId"]/option[not(@disabled)]')->length === 19, 'all 19 official LAZ selectable after migration 018');
+profile_check($xpathLaz->query('//select[@name="sponsorId"]/option[@disabled]')->length === 0, 'no disabled LAZ options after migration 018');
+
+$exportPeriod = [
+    'id'=>'1','ownerId'=>'-101','month'=>11,'year'=>2026,'reportStatus'=>'submitted','submittedAt'=>'2026-12-01T10:00:00+07:00',
+    'answers'=>['executive_summary'=>'Ringkasan uji','organization_evidence'=>''],
+    'activities'=>[['id'=>'a1','name'=>'Panitia Zakat','type'=>'Sosial','role'=>'Ketua','description'=>'Uraian','evidence'=>'']],
+    'evidenceImages'=>[
+        ['id'=>'501','fieldKey'=>'organization_evidence','name'=>'kegiatan-1.jpg','mime'=>'image/jpeg','size'=>12000],
+        ['id'=>'502','fieldKey'=>'activity:a1','name'=>'panitia-2.png','mime'=>'image/png','size'=>15000],
+    ],
+    'financeDocuments'=>[],'sectionReviews'=>[],'reviewHistory'=>[],'profileSnapshot'=>null,
+];
+$exportProfile = profile_from([
+    'ownerId'=>'-101','fullName'=>'Ayu Contoh','birthPlace'=>'Bogor','birthDate'=>'2005-01-01','gender'=>'P',
+    'identityAddress'=>'Jl. KTP No. 1 Bogor','domicileType'=>'Kos','domicileAddress'=>'Jl. Domisili No. 2 Depok',
+    'guardianName'=>'Budi Wali','guardianContact'=>'081234567890','socialMedia'=>'IG: @ayu · TikTok: @ayutk',
+    'university'=>'Universitas Indonesia','studyProgram'=>'Statistika','studentNumber'=>'2025001',
+    'registrationNumber'=>'BZI-251-0000055','sponsor'=>'LAZ Dompet Dhuafa Republika','scholarshipStatus'=>'aktif',
+]);
+$exportHtml = view('Export', ['period'=>$exportPeriod, 'profile'=>$exportProfile])->value;
+foreach (['Bogor, 1 Januari 2005','Perempuan','Jl. KTP No. 1 Bogor','Kos','Jl. Domisili No. 2 Depok','Budi Wali','081234567890','IG: @ayu','Universitas Indonesia','LAZ Dompet Dhuafa Republika','LAMPIRAN FOTO DOKUMENTASI','kegiatan-1.jpg','panitia-2.png','break-inside:avoid','page-break-inside:avoid'] as $needle) {
+    profile_check(str_contains($exportHtml, $needle), 'export PDF contains '.$needle);
+}
 echo $checks.' profile checks passed'.PHP_EOL;

@@ -14,6 +14,8 @@ $select = static function(string $name, string $label, array $options, string $v
 };
 $campuses = profile_university_options($profile, $preview);
 $universitiesPendingMigration = profile_universities_pending_migration($profile, $preview);
+$sponsors = profile_sponsor_options($profile, $preview);
+$sponsorsPendingMigration = profile_sponsors_pending_migration($profile, $preview);
 $personal = [
     $field('fullName','Nama lengkap',150,true), $field('birthPlace','Tempat lahir'),
     $field('birthDate','Tanggal lahir',10,true,'date'),
@@ -27,10 +29,11 @@ $personal = [
 ];
 $academic = [
     $select('universityId','Perguruan tinggi', $campuses, $profile['universityId'] ?? ''),
+    $select('sponsorId','Lembaga penyantun (LAZ)', $sponsors, $profile['sponsorId'] ?? ''),
     $field('studyProgram','Program studi',150,true), $field('studentNumber','NIM',100,true),
     $field('studyLevel','Jenjang studi',50,true),
 ];
-foreach (['sponsor'=>'Dewan penyantun','registrationNumber'=>'ID beasiswa','gpaValue'=>'Indeks prestasi terakhir',
+foreach (['registrationNumber'=>'ID beasiswa','gpaValue'=>'Indeks prestasi terakhir',
     'gpaType'=>'Jenis indeks','gpaSemester'=>'Semester acuan'] as $key=>$label) {
     $academic[] = view('ProfileField', ['label'=>$label,'value'=>$profile[$key] ?? '', 'readonly'=>true]);
 }
@@ -79,7 +82,9 @@ return tag('div', ['class'=>'min-w-0'], [
                     tag('p', ['class'=>'mt-4 text-[11px] text-slate-500'], [
                         $universitiesPendingMigration
                             ? 'Daftar 20 perguruan tinggi akan aktif untuk disimpan setelah migrasi database 015 diterapkan. Nilai akademik diperbarui melalui verifikasi transkrip.'
-                            : 'Perguruan tinggi dipilih dari daftar yang tersedia. Nilai akademik diperbarui melalui verifikasi transkrip.',
+                            : ($sponsorsPendingMigration
+                                ? 'Daftar 19 lembaga penyantun (LAZ) akan aktif untuk disimpan setelah migrasi database 018 diterapkan. Nilai akademik diperbarui melalui verifikasi transkrip.'
+                                : 'Perguruan tinggi dan lembaga penyantun (LAZ) dipilih dari daftar baku yang tersedia. Nilai akademik diperbarui melalui verifikasi transkrip.'),
                     ])])]),
         ]),
         tag('p', ['data-profile-status'=>true,'role'=>'status','aria-live'=>'polite','class'=>'text-sm text-emerald-800'],
