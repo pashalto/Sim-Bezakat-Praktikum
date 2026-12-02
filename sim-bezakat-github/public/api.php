@@ -19,6 +19,10 @@ try{
         if ($method !== 'GET') { header('Allow: GET'); throw new PortalError(405,'Gunakan GET.'); }
         khs_download($user);
     }
+    if ($action === 'khs-verify') {
+        if ($method !== 'POST') { header('Allow: POST'); throw new PortalError(405,'Gunakan POST.'); }
+        khs_verify($user);
+    }
     if ($action === 'coordinator-dashboard') {
         if ($method !== 'GET') { header('Allow: GET'); throw new PortalError(405, 'Gunakan GET.'); }
         json_response(coordinator_dashboard($user, $_GET['monitoringPeriod'] ?? null));
@@ -35,6 +39,10 @@ try{
     if ($action === 'profile-photo') {
         require dirname(__DIR__).'/app/profile-photo.php';
         profile_photo($user, $method);
+    }
+    if ($action === 'report-evidence') {
+        require dirname(__DIR__).'/app/evidence.php';
+        report_evidence($user, $method);
     }
     if ($action === 'finance-upload' || $action === 'finance-download' || $action === 'finance-delete') {
         require dirname(__DIR__).'/app/finance.php';
@@ -60,7 +68,11 @@ try{
         if($method==='GET')json_response(['drafts'=>$user['role']==='awardee'?sql_json('SELECT sim_bezakat.portal_daftar_draf(?) AS drafts',[$user['id']],'drafts'):[]]);
         if(in_array($method,['PUT','DELETE'],true))json_response(['draft'=>write_draft($user,request_body(),$method==='DELETE')]);
     }
+    if($action==='submit'){
+        if($method!=='POST'){header('Allow: POST');throw new PortalError(405,'Metode tidak diizinkan.');}
+        json_response(['submission'=>submit_report($user,request_body())]);
+    }
     if($action==='reviews'&&$method==='POST'){review_reports($user,request_body());json_response(portal_session($user));}
-    if(in_array($action,['session','login','logout','drafts','reviews'],true)){header('Allow: '.match($action){'drafts'=>'GET, PUT, DELETE','session'=>'GET',default=>'POST'});throw new PortalError(405,'Metode tidak diizinkan.');}
+    if(in_array($action,['session','login','logout','drafts','submit','reviews'],true)){header('Allow: '.match($action){'drafts'=>'GET, PUT, DELETE','session'=>'GET',default=>'POST'});throw new PortalError(405,'Metode tidak diizinkan.');}
     throw new PortalError(404,'Endpoint tidak ditemukan.');
 }catch(Throwable $e){[$status,$message]=failure($e);json_response(['error'=>$message],$status);}

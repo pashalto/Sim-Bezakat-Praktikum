@@ -41,7 +41,7 @@ async function api(action,method='GET',body,options={}){
   const response=await fetch('/api.php?action='+encodeURIComponent(action),{...options,method,credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':$('meta[name="csrf-token"]').content},body:body===undefined?undefined:JSON.stringify(body)});
   const result=await response.json();if(!response.ok){const err=new Error(result.error||'Permintaan gagal.');err.status=response.status;throw err;}return result;
 }
-function destination(page,period){const url=new URL(location.href);url.searchParams.set('page',page);for(const k of ['panel','section','edit'])url.searchParams.delete(k);if(period)url.searchParams.set('period',period);else url.searchParams.delete('period');return url;}
+function destination(page,period){const url=new URL(location.href);url.searchParams.set('page',page);for(const k of ['panel','section','edit','status','q','risk','awardee','from'])url.searchParams.delete(k);if(period)url.searchParams.set('period',period);else url.searchParams.delete('period');return url;}
 function runAutoSave({keepalive=false}={}){
   if(!canAutoSave()||!dirty||busy||savePromise)return savePromise||Promise.resolve(false);
   const target=data.drafts.find(d=>d.periodId===report.id);if(!target)return Promise.resolve(false);
@@ -96,6 +96,91 @@ async function save(clear=false){
     toast(clear?'Draft berhasil dihapus':'Draf berhasil disimpan ke PostgreSQL.');return true;
   }finally{busy=false;document.body.removeAttribute('aria-busy');lockedElements.forEach(([el,disabled])=>{if(el.isConnected)el.disabled=disabled;});refreshDeleteButton();}
 }
+let submitting=false;
+async function openSubmitDialog(){
+  if(busy||submitting||!report)return;
+  if(data.preview){toast('Pratinjau hanya baca. Pengajuan laporan memakai PostgreSQL setelah login.');return;}
+  if(!['draft','revision'].includes(report.reportStatus)){toast('Laporan ini sudah diajukan atau terkunci.');return;}
+  for(let i=0;i<data.sections.length;i++){
+    const part=data.sections[i];
+    if(report.reportStatus==='revision'&&report.sectionReviews?.[part.key]?.status==='approved')continue;
+    const question=part.questions.find(q=>missingAnswer(q));
+    if(!question)continue;
+    if(section!==i)await changeSection(i,false);
+    const field=missingAnswer(question);
+    const number=part.questions.indexOf(question)+1;
+    const instruction=field===question.id?'Isi jawaban':'Isi keterangan Lainnya';
+    toast(instruction+' untuk '+part.shortLabel+', pertanyaan '+number+': '+question.label);
+    const group=document.getElementById('question-'+question.id);
+    group?.querySelector('[data-question="'+CSS.escape(field)+'"]')?.focus({preventScroll:true});
+    group?.scrollIntoView({block:'center'});
+    return;
+  }
+  const hasCurrentFinance=(report.financeDocuments||[]).some(d=>d.category==='current');
+  if(!hasCurrentFinance){toast('Dokumen keuangan periode berjalan (LPJ) wajib diunggah terlebih dahulu di menu Keuangan.');return;}
+  const confirmBox=$('[data-confirm-submit]');
+  if(!confirmBox||!confirmBox.checked){toast('Centang pernyataan kebenaran data terlebih dahulu.');confirmBox?.focus();return;}
+  if(report.reportStatus==='revision'){
+    const noteEl=$('[data-revision-note]');
+    if(!noteEl||!noteEl.value.trim()){toast('Isi catatan perbaikan sebelum mengirim ulang laporan.');noteEl?.focus();return;}
+  }
+  const dialog=$('#submit-report-dialog');
+  const errBox=$('[data-submit-error]',dialog);
+  if(errBox){errBox.textContent='';errBox.hidden=true;}
+  dialog?.showModal();
+}
+async function submitReport(){
+  if(submitting||busy||!report)return false;
+  if(data.preview){toast('Pratinjau hanya baca. Pengajuan laporan memakai PostgreSQL setelah login.');return false;}
+  const dialog=$('#submit-report-dialog');
+  const errBox=$('[data-submit-error]',dialog);
+  const confirmBtn=$('[data-action=confirm-submit]',dialog);
+  const cancelBtn=$('[data-action=close-dialog]',dialog);
+  const originalLabel=confirmBtn?.textContent||'Ya, Kirim Laporan';
+  clearTimeout(autoSaveTimer);autoSaveTimer=null;
+  submitting=true;busy=true;
+  document.body.setAttribute('aria-busy','true');
+  lockedElements=$$('#portal-main fieldset,#portal-main button').map(el=>[el,el.disabled]);
+  lockedElements.forEach(([el])=>el.disabled=true);
+  if(confirmBtn){confirmBtn.disabled=true;confirmBtn.textContent='Mengirim...';}
+  if(cancelBtn)cancelBtn.disabled=true;
+  if(errBox){errBox.textContent='';errBox.hidden=true;}
+  try{
+    if(savePromise)await savePromise;
+    const target=data.drafts.find(d=>d.periodId===report.id);
+    if(!target)throw new Error('Periode tidak ditemukan. Buka ulang laporan.');
+    if(dirty||!target.reportId||target.version===0){
+      const saved=await api('drafts','PUT',{periodId:target.periodId,version:target.version,answers:report.answers,activities:report.activities});
+      Object.assign(target,saved.draft);
+      report.answers={...saved.draft.answers};
+      report.activities=saved.draft.activities;
+      savedSeq=editSeq;dirty=false;autoSaveDisabled=false;
+      setAutoSaveStatus('saved','Tersimpan · '+formatTimeNow());
+    }
+    const revisionNote=($('[data-revision-note]')?.value||'').trim();
+    const payload={periodId:target.periodId,version:target.version,confirmed:true};
+    if(revisionNote)payload.revisionNote=revisionNote;
+    const result=await api('submit','POST',payload);
+    if(result?.submission?.draft)Object.assign(target,result.submission.draft);
+    savedSeq=editSeq;dirty=false;
+    dialog?.close();
+    toast('Laporan berhasil dikirim dan masuk antrean pemeriksaan koordinator.');
+    location.reload();
+    return true;
+  }catch(error){
+    const message=error.message||'Gagal mengirim laporan. Data Anda tetap tersimpan.';
+    if(errBox){errBox.textContent=message;errBox.hidden=false;}
+    toast(message);
+    return false;
+  }finally{
+    submitting=false;busy=false;
+    document.body.removeAttribute('aria-busy');
+    lockedElements.forEach(([el,disabled])=>{if(el.isConnected)el.disabled=disabled;});
+    if(confirmBtn){confirmBtn.disabled=false;confirmBtn.textContent=originalLabel;}
+    if(cancelBtn)cancelBtn.disabled=false;
+    refreshDeleteButton();
+  }
+}
 function hasOther(value) {
   return value === 'Lainnya' || (Array.isArray(value) && value.includes('Lainnya'));
 }
@@ -105,6 +190,9 @@ function missingAnswer(q) {
     if (!Array.isArray(value) || !value.some(option => q.options.includes(option))) return q.id;
   } else if (q.type === 'single') {
     if (!q.options.includes(value)) return q.id;
+  } else if (q.type === 'images') {
+    const hasImages = Array.isArray(report.evidenceImages) && report.evidenceImages.some(img => img.fieldKey === q.id);
+    if (!hasImages && (typeof value !== 'string' || !value.trim())) return q.id;
   } else if (typeof value !== 'string' || !value.trim()) return q.id;
   if (q.options && hasOther(value) && !report.answers[q.id+'__other']?.trim()) return q.id+'__other';
   return null;
@@ -145,24 +233,26 @@ async function changeSection(next, scroll = true){
 }
 function hydrateAnswers(){if(!report||data.page!=='report')return;
   $$('[data-question]').forEach(input=>{const value=report.answers[input.dataset.question];if(input.type==='radio')input.checked=value===input.value;else if(input.type==='checkbox')input.checked=Array.isArray(value)&&value.includes(input.value);else input.value=typeof value==='string'?value:'';});
-  renderActivities();refreshChoices();
+  renderActivities();refreshChoices();document.dispatchEvent(new Event('portal:report-rendered'));
 }
-function refreshDeleteButton(){if(!report||data?.page!=='report')return;const has=report.activities.length>0||Object.values(report.answers).some(v=>Array.isArray(v)?v.length>0:String(v||'').trim());const target=data.drafts.find(d=>d.periodId===report.id);$$('[data-action=delete-dialog],[data-action=clear-draft]').forEach(button=>button.disabled=busy||!has||!target?.isOpen||report.reportStatus!=='draft'||!!report.submittedAt);}
+function refreshDeleteButton(){if(!report||data?.page!=='report')return;const has=report.activities.length>0||(report.evidenceImages||[]).length>0||Object.values(report.answers).some(v=>Array.isArray(v)?v.length>0:String(v||'').trim());const target=data.drafts.find(d=>d.periodId===report.id);$$('[data-action=delete-dialog],[data-action=clear-draft]').forEach(button=>button.disabled=busy||!has||!target?.isOpen||report.reportStatus!=='draft'||!!report.submittedAt);}
 function renderActivities(){const add=$('[data-action=add-activity]');if(!add)return;const container=add.closest('.rounded-2xl');
   $$('[data-activity-card]',container).forEach(el=>el.remove());$$(':scope > p,:scope > div.mt-5',container).forEach(el=>el.remove());
   const list=document.createElement('div');list.className='mt-5 space-y-4';list.dataset.activitiesList='1';
   for(const [index,activity] of report.activities.entries()){
     const wrapper=document.createElement('div');wrapper.innerHTML=$('#activity-template').innerHTML;
     const card=$('[data-activity-card]',wrapper);card.dataset.activityCard=activity.id;$$('[data-activity]',card).forEach(el=>el.dataset.activity=activity.id);$('p',card).textContent='Kegiatan '+(index+1);
-    $$('[data-field]',card).forEach(input=>{input.value=activity[input.dataset.field]||'';input.disabled=add.disabled;});if(add.disabled)$$('button',card).forEach(b=>b.remove());list.append(card);
+    const uploader=$('[data-evidence-uploader]',card);if(uploader){uploader.dataset.fieldKey='activity:'+activity.id;uploader.dataset.locked=add.disabled?'1':'0';if(add.disabled)uploader.querySelector('label')?.remove();}
+    $$('[data-field]',card).forEach(input=>{input.value=activity[input.dataset.field]||'';input.disabled=add.disabled;});if(add.disabled)$$('[data-action=remove-activity]',card).forEach(b=>b.remove());list.append(card);
   }
   if(!report.activities.length){const p=document.createElement('p');p.className='mt-5 rounded-xl bg-white p-4 text-center text-[10px] text-slate-400';p.textContent='Belum ada kegiatan tambahan.';container.append(p);}else container.append(list);
+  document.dispatchEvent(new Event('portal:report-rendered'));
 }
 function refreshChoices(){
   $$('[data-question][type=radio], [data-question][type=checkbox]').forEach(input=>{const label=input.closest('label');if(!label)return;label.classList.toggle('border-emerald-400',input.checked);label.classList.toggle('bg-emerald-50',input.checked);label.classList.toggle('text-emerald-900',input.checked);label.classList.toggle('border-slate-200',!input.checked);label.classList.toggle('text-slate-600',!input.checked);});
   $$('[data-other]').forEach(el=>{const value=report?.answers[el.dataset.other];el.hidden=!(value==='Lainnya'||Array.isArray(value)&&value.includes('Lainnya'));});
   refreshDeleteButton();
-  if(data?.page==='report'&&report){let total=0,answered=0;for(const s of data.sections){const count=s.questions.filter(q=>!missingAnswer(q)).length;total+=s.questions.length;answered+=count;$$('[data-section-count]').filter(el=>el.dataset.sectionCount===s.key).forEach(el=>{[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).forEach(n=>n.remove());el.append(document.createTextNode(count+'/'+s.questions.length));});}const progress=Math.min(100,Math.round(answered/total*100));$$('[data-progress-label]').forEach(el=>el.textContent=progress+'%');$$('[data-progress-bar]').forEach(el=>el.style.width=progress+'%');}
+  if(data?.page==='report'&&report){let total=0,answered=0;for(const s of data.sections){const count=s.questions.filter(q=>!missingAnswer(q)).length;total+=s.questions.length;answered+=count;$$('[data-section-count]').filter(el=>el.dataset.sectionCount===s.key).forEach(el=>{[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).forEach(n=>n.remove());el.append(document.createTextNode(count+'/'+s.questions.length));});$$('[data-summary-section]').filter(el=>el.dataset.summarySection===s.key).forEach(el=>{const ok=count>=s.questions.length;el.classList.toggle('text-emerald-700',ok);el.classList.toggle('text-amber-700',!ok);[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).forEach(n=>n.remove());el.append(document.createTextNode(ok?'Lengkap ('+count+'/'+s.questions.length+')':count+'/'+s.questions.length+' terisi'));});}const progress=Math.min(100,Math.round(answered/total*100));$$('[data-progress-label]').forEach(el=>el.textContent=progress+'%');$$('[data-progress-bar]').forEach(el=>el.style.width=progress+'%');}
 }
 async function headerPanel(panel){const current=$('header');if(!current)return;if(current.dataset.openPanel===panel)panel=null;const url=new URL(location.href);if(panel)url.searchParams.set('panel',panel);else url.searchParams.delete('panel');const r=await fetch(url);const doc=new DOMParser().parseFromString(await r.text(),'text/html');const head=$('header',doc);if(head){if(panel)head.dataset.openPanel=panel;$('header').replaceWith(head);document.dispatchEvent(new Event('portal:header-updated'));}}
 function reviewCard(button){return button.closest('[data-finance-card],[data-review-card]')||button.closest('section');}
@@ -233,10 +323,12 @@ document.addEventListener('click',async event=>{
    case 'logout':await api('logout','POST',{});location.href='/';break;
    case 'back':await flushAutoSave();location.href=destination(data.page==='report'?'dashboard':data.user.role==='awardee'?'recap':data.user.role==='coordinator'?'awardees':'monitoring');break;
    case 'save-draft':await save();break;
+   case 'submit-dialog':await openSubmitDialog();break;
+   case 'confirm-submit':await submitReport();break;
    case 'next-section':await navigateSection(section+1,true);break;
    case 'previous-section':await navigateSection(section-1);break;
    case 'delete-dialog':$('#delete-draft-title').closest('dialog').showModal();break;
-   case 'close-dialog':button.closest('dialog').close();break;
+   case 'close-dialog':if(!submitting)button.closest('dialog').close();break;
    case 'clear-draft':await save(true);break;
    case 'receipt-dialog':$('#receipt-dialog-title').closest('dialog').showModal();break;
    case 'confirm-receipt':if(data.preview){toast('Konfirmasi ini hanya simulasi pada versi asal.');button.closest('dialog').close();break;}await api('receipt','POST',{periodId:data.period.id});location.reload();break;
@@ -275,6 +367,7 @@ document.addEventListener('click',async event=>{
 $('#menu-backdrop')?.addEventListener('click',()=>{$('aside').removeAttribute('data-mobile-open');$('#menu-backdrop').hidden=true;});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('aside')?.removeAttribute('data-mobile-open');if($('#menu-backdrop'))$('#menu-backdrop').hidden=true;if($('header')?.dataset.openPanel)void headerPanel(null);}});
 document.addEventListener('pointerdown',e=>{if($('header')?.dataset.openPanel&&!e.target.closest('header .relative'))void headerPanel(null);});
+document.addEventListener('cancel',e=>{if(submitting&&e.target?.id==='submit-report-dialog')e.preventDefault();},true);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&dirty&&canAutoSave()&&!busy&&!savePromise){clearTimeout(autoSaveTimer);autoSaveTimer=null;void runAutoSave({keepalive:true});}});
 window.addEventListener('beforeunload',e=>{if(dirty||savePromise){e.preventDefault();e.returnValue='';}});
 hydrateAnswers();

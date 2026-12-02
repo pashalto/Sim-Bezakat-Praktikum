@@ -1,0 +1,40 @@
+DEPLOYMENT TERPISAH SIM-BEZAKAT PRAKTIKUM
+
+Repository: pashalto/Sim-Bezakat-Praktikum
+Branch: main
+Aplikasi PHP: sim-bezakat-github
+Project Vercel baru yang disarankan: sim-bezakat-praktikum
+
+Urutan:
+1. Tinjau perubahan lokal melalui GitHub Desktop. Commit dan push dilakukan pengguna.
+2. Setelah push selesai, impor repository Sim-Bezakat-Praktikum sebagai project Vercel baru.
+3. Pilih Root Directory sim-bezakat-github. Framework Other; pengaturan build/install mengikuti vercel.json di folder tersebut. Jangan memilih Next.js.
+4. Isi environment variables melalui Vercel Settings untuk Production. Jangan unggah .env.local.
+5. Pastikan database sudah memiliki migrasi yang diperlukan. Kode ini memakai migrasi domain sampai 017 dan SQL state serverless 008.
+6. Setelah konfigurasi lengkap, deploy lalu periksa runtime logs dan uji dengan akun fiktif.
+
+Environment variables yang diperlukan:
+BEZAKAT_DB_HOST: host Neon project yang sudah digunakan; bukan URL lengkap.
+BEZAKAT_DB_PORT: 5432
+BEZAKAT_DB_NAME: sim_bezakat_dev
+BEZAKAT_DB_USER: sim_bezakat_app
+BEZAKAT_DB_PASSWORD: isi sendiri melalui Vercel; jangan kirim ke chat/Git.
+BEZAKAT_DB_SSLMODE: verify-full
+BEZAKAT_SESSION_DRIVER: postgres
+BEZAKAT_ENABLE_PREVIEW: 0
+
+VERCEL diisi platform secara otomatis. Jangan gunakan akun migrator/admin sebagai runtime aplikasi.
+BEZAKAT_DB_SSLROOTCERT biasanya dapat dikosongkan: backend mencari CA bundle Linux yang tersedia di runtime Vercel. Jangan menyalin path sertifikat Windows lokal ke Vercel.
+
+Perlindungan:
+- Project/domain Vercel lama tetap dipertahankan.
+- Database Neon tidak dibuat ulang atau di-seed ulang.
+- Migrasi yang sudah diterapkan tidak diulang.
+- Migrasi tambahan hanya dijalankan setelah pengguna menyetujui file dan dampaknya.
+- Jangan mengunggah konfigurasi lokal, sesi, log, foto pengguna, atau dump database.
+
+Menjalankan lokal:
+- Jalankan Jalankan Portal.cmd dari sim-bezakat-github setelah .env.local diisi untuk database lokal.
+- Alamat default http://127.0.0.1:8088. Jika port dipakai, gunakan port kosong.
+- Launcher memakai direktori privat storage/tmp untuk pemeriksaan unggahan dan menonaktifkan tampilan error mentah.
+- Password akun fiktif lokal disimpan dalam konfigurasi privat pengujian, bukan repository publik.

@@ -18,7 +18,9 @@ Unggah KHS PDF privat kini tersedia dengan IPS/IPK manual, riwayat versi, serta 
 - Laporan cetak A4 yang dapat disimpan sebagai PDF melalui browser.
 - Tampilan desktop dan ponsel dengan aset, ikon, font lokal, dan desain portal yang sudah ada.
 
-**Batas fitur:** antarmuka verifikasi KHS dan pengajuan akhir laporan belum tersambung pada jalur PostgreSQL. Halamannya tetap tersedia sebagai tampilan hanya baca/fitur dinonaktifkan. LAZ dan Kemenag memakai monitoring hanya baca. Konfirmasi uang bulanan merupakan simulasi dalam session, bukan catatan pembayaran PostgreSQL. Metadata berkas dalam seed tidak berarti file fisiknya tersedia.
+Pengajuan laporan memakai migrasi 016. Verifikasi KHS koordinator, pembacaan foto sesuai cakupan, serta gambar bukti laporan memakai migrasi 017. Database harus sesuai sebelum fitur ini digunakan. Jangan mengulang migrasi yang sudah diterapkan. Panduan project Vercel terpisah tersedia di `docs/VERCEL-PRAKTIKUM.txt`.
+
+**Batas fitur:** LAZ dan Kemenag memakai monitoring hanya baca. Konfirmasi uang bulanan merupakan simulasi dalam session, bukan catatan pembayaran PostgreSQL. Metadata berkas dalam seed tidak berarti file fisiknya tersedia.
 
 ## Kebutuhan dan dependensi
 

@@ -31,10 +31,20 @@ function login(array $v): array {
     session_regenerate_id(true);$_SESSION['accountId']=(string)$r['id_akun'];$_SESSION['signedAt']=time();unset($_SESSION['csrf']);csrf();
     return public_user($r);
 }
+function awardee_photo_url(array $fields): string {
+    if (!empty($fields['photoUrl']) && is_string($fields['photoUrl'])) return $fields['photoUrl'];
+    if (empty($GLOBALS['preview']) && !empty($fields['hasPhoto']) && !empty($fields['ownerId'])) {
+        $ver = !empty($fields['photoVersion']) ? '&v='.rawurlencode((string)$fields['photoVersion']) : '';
+        return '/api.php?action=profile-photo&owner='.rawurlencode((string)$fields['ownerId']).'&raw=1'.$ver;
+    }
+    return '';
+}
 function profile_from(array $fields, array $academics=[]): array {
     $p=array_fill_keys(['ownerId','fullName','photoName','photoUrl','birthPlace','birthDate','gender','identityAddress','domicileType','domicileAddress','guardianName','guardianContact','socialMedia','university','studyProgram','studentNumber','sponsor','registrationNumber','gpaValue','gpaSemester'],'');
-    $p['gpaType']='IPK';$p['gpaHistory']=[];
+    $p['gpaType']='IPK terverifikasi';$p['gpaHistory']=[];
     foreach($fields as $k=>$v) if($v!==null) $p[$k]=$v;
+    $p['photoUrl']=awardee_photo_url($p);
+    usort($academics, static fn($a,$b)=>((int)($a['semester']??0))<=>((int)($b['semester']??0)));
     foreach($academics as $r) if((string)$r['ownerId']===(string)$p['ownerId']) {
         if(($r['verifiedGpa']??null)!==null){$p['gpaSemester']='Semester '.$r['semester'];$p['gpaHistory'][(int)$r['semester']-1]=$r['verifiedGpa'];$p['gpaValue']=number_format((float)$r['verifiedGpa'],2,',','');}
     }
@@ -60,7 +70,11 @@ function portal_session(array $user): array {
         $status=$statuses[$entry['status']]??'draft';if($status==='submitted')$status=$review['decision']['status']??$status;
         $finance=$details['financeDocuments']??[];
         foreach($finance as &$doc)if(isset($review['finance'][$doc['id']])){$fr=$review['finance'][$doc['id']];$doc['status']=$fr['status'];$doc['reason']=implode('; ',array_filter(array_column($fr['issues']??[],'reason')));}unset($doc);
-        $periods[]=['id'=>$user['role']==='awardee'?(string)$entry['periodId']:$entry['ownerId'].':'.$entry['periodId'],'reportId'=>$details['reportId']??null,'ownerId'=>(string)$entry['ownerId'],'month'=>$entry['month'],'year'=>$entry['year'],'reportStatus'=>$status,'answers'=>$entry['answers']?:new stdClass(),'activities'=>$entry['activities'],'sectionReviews'=>$review['sections']??new stdClass(),'financeDocuments'=>$finance,'reviewHistory'=>$details['reviewHistory']??[],'submittedAt'=>$details['submittedAt']??null,'profileSnapshot'=>isset($details['snapshot'])?profile_from(array_merge($details['snapshot'],['ownerId'=>$entry['ownerId']])):null];
+        $ownerProfile = $profiles[(string)$entry['ownerId']] ?? [];
+        $snapshotData = isset($details['snapshot'])
+            ? profile_from(array_merge($ownerProfile, $details['snapshot'], ['ownerId'=>$entry['ownerId']]), $overview['academics'])
+            : null;
+        $periods[]=['id'=>$user['role']==='awardee'?(string)$entry['periodId']:$entry['ownerId'].':'.$entry['periodId'],'reportId'=>$details['reportId']??null,'ownerId'=>(string)$entry['ownerId'],'month'=>$entry['month'],'year'=>$entry['year'],'reportStatus'=>$status,'answers'=>$entry['answers']?:new stdClass(),'activities'=>$entry['activities'],'evidenceImages'=>$details['evidenceImages']??[],'sectionReviews'=>$review['sections']??new stdClass(),'financeDocuments'=>$finance,'reviewHistory'=>$details['reviewHistory']??[],'submittedAt'=>$details['submittedAt']??null,'profileSnapshot'=>$snapshotData];
     }
     $user['scope']=array_map('strval',array_keys($profiles));$user['institution']=$overview['institution']??null;
     return ['user'=>$user,'state'=>['profiles'=>(object)$profiles,'periods'=>$periods,'transcripts'=>$overview['academics']],'drafts'=>$drafts,'activePeriod'=>$overview['activePeriod']];
@@ -74,7 +88,7 @@ function validate_draft(array $v): array {
     foreach($v['answers'] as $key=>$answer){
         $other=str_ends_with((string)$key,'__other');$q=$definitions[$other?substr($key,0,-7):$key]??null;
         if(!$q||($other&&!in_array('Lainnya',$q['options']??[],true)))throw new PortalError(400,'Pertanyaan tidak dikenali.');
-        if($other||in_array($q['type'],['text','textarea'],true)){
+        if($other||in_array($q['type'],['text','textarea','images'],true)){
             if(!is_string($answer)||mb_strlen($answer)>5000)throw new PortalError(400,'Teks terlalu panjang atau tidak valid.');
         }elseif($q['type']==='multi'){
             if(!is_array($answer)||!array_is_list($answer)||count($answer)>30||count(array_unique($answer,SORT_REGULAR))!==count($answer))throw new PortalError(400,'Pilihan jamak tidak valid.');
@@ -96,6 +110,121 @@ function write_draft(array $user,array $v,bool $clear=false): mixed {
     }
     validate_draft($v);
     return sql_json('SELECT sim_bezakat.portal_simpan_draf(?,?,?,?::jsonb,?::jsonb) AS draft',[$user['id'],$v['periodId'],$v['version'],json_encode((object)$v['answers'],JSON_THROW_ON_ERROR),json_encode($v['activities'],JSON_THROW_ON_ERROR)],'draft');
+}
+function validate_submit_input(array $v): array {
+    if (array_diff(array_keys($v), ['periodId','version','confirmed','revisionNote']) || !valid_target($v)) {
+        throw new PortalError(400, 'Permintaan pengajuan laporan tidak valid.');
+    }
+    if (($v['confirmed'] ?? null) !== true) {
+        throw new PortalError(422, 'Centang pernyataan kebenaran data sebelum mengirim laporan.');
+    }
+    $note = $v['revisionNote'] ?? null;
+    if ($note !== null && (!is_string($note) || mb_strlen($note) > 2000)) {
+        throw new PortalError(422, 'Catatan perbaikan maksimal 2000 karakter.');
+    }
+    return ['periodId'=>$v['periodId'], 'version'=>$v['version'], 'confirmed'=>true, 'revisionNote'=>$note !== null ? trim($note) : ''];
+}
+function missing_report_questions(array $answers, array $sectionReviews = [], string $reportStatus = 'draft', array $evidenceImages = []): array {
+    $evidenceByField = [];
+    foreach ($evidenceImages as $img) {
+        if (!empty($img['fieldKey'])) $evidenceByField[(string)$img['fieldKey']] = true;
+    }
+    $missing = [];
+    foreach ($GLOBALS['reportSections'] as $section) {
+        if ($reportStatus === 'revision' && (($sectionReviews[$section['key']]['status'] ?? '') === 'approved')) {
+            continue;
+        }
+        foreach ($section['questions'] as $index => $q) {
+            $value = $answers[$q['id']] ?? null;
+            $options = $q['options'] ?? [];
+            $filled = match ($q['type']) {
+                'single' => is_string($value) && in_array($value, $options, true),
+                'multi' => is_array($value) && (bool)array_intersect($value, $options),
+                'images' => !empty($evidenceByField[$q['id']]) || (is_string($value) && (bool)preg_match('/[^\s\x{feff}]/u', $value)),
+                default => is_string($value) && (bool)preg_match('/[^\s\x{feff}]/u', $value),
+            };
+            if (!$filled) {
+                $missing[] = ['section'=>$section['label'], 'number'=>$index + 1, 'field'=>$q['id'], 'label'=>$q['label']];
+                continue;
+            }
+            if ($options && in_array('Lainnya', (array)$value, true)) {
+                $other = $answers[$q['id'].'__other'] ?? null;
+                if (!is_string($other) || !preg_match('/[^\s\x{feff}]/u', $other)) {
+                    $missing[] = ['section'=>$section['label'], 'number'=>$index + 1, 'field'=>$q['id'].'__other', 'label'=>'Keterangan Lainnya · '.$q['label']];
+                }
+            }
+        }
+    }
+    return $missing;
+}
+function submit_report(array $user, array $v): array {
+    if ($user['role'] !== 'awardee') throw new PortalError(403, 'Hanya awardee dapat mengajukan laporan miliknya.');
+    $input = validate_submit_input($v);
+    $session = portal_session($user);
+    $draft = null;
+    foreach ($session['drafts'] as $d) {
+        if ((string)$d['periodId'] === $input['periodId']) { $draft = $d; break; }
+    }
+    if (!$draft) throw new PortalError(404, 'Periode laporan tidak ditemukan atau di luar cakupan akun.');
+    $period = null;
+    foreach ($session['state']['periods'] as $p) {
+        if ((string)$p['id'] === $input['periodId']) { $period = $p; break; }
+    }
+    if (!$period) throw new PortalError(404, 'Data laporan tidak ditemukan.');
+    $status = $period['reportStatus'];
+    if ($status === 'draft') {
+        if (empty($draft['isOpen'])) throw new PortalError(409, 'Periode pengumpulan laporan belum dibuka atau sudah ditutup.');
+    } elseif ($status === 'revision') {
+        if ($input['revisionNote'] === '') throw new PortalError(422, 'Catatan perbaikan wajib diisi saat mengirim ulang revisi.');
+    } else {
+        throw new PortalError(409, 'Laporan sudah diajukan atau terkunci.');
+    }
+    if ((int)$draft['version'] !== $input['version']) {
+        throw new PortalError(409, 'Draf sudah berubah di sesi lain. Muat ulang halaman sebelum mengirim laporan.');
+    }
+    $answers = json_decode(json_encode($period['answers'], JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+    $reviews = json_decode(json_encode($period['sectionReviews'], JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+    $missing = missing_report_questions(is_array($answers) ? $answers : [], is_array($reviews) ? $reviews : [], $status, $period['evidenceImages'] ?? []);
+    if ($missing) {
+        $first = $missing[0];
+        throw new PortalError(422, 'Laporan belum lengkap: '.$first['section'].', pertanyaan '.$first['number'].' ('.$first['label'].').');
+    }
+    $hasCurrentFinance = false;
+    foreach (($period['financeDocuments'] ?? []) as $doc) {
+        if (($doc['category'] ?? '') === 'current') { $hasCurrentFinance = true; break; }
+    }
+    if (!$hasCurrentFinance) {
+        throw new PortalError(422, 'Dokumen keuangan periode berjalan (LPJ) wajib diunggah terlebih dahulu di menu Keuangan.');
+    }
+    try {
+        $result = sql_json(
+            'SELECT sim_bezakat.portal_ajukan_laporan(?::bigint,?::bigint,?::integer,?::boolean,?::text) AS submission',
+            [$user['id'], $input['periodId'], (string)$input['version'], 'true', $input['revisionNote'] !== '' ? $input['revisionNote'] : null],
+            'submission'
+        );
+    } catch (PDOException $e) {
+        $state = $e->errorInfo[0] ?? (string)$e->getCode();
+        $msg = $e->getMessage();
+        if ($state === '40001') throw new PortalError(409, 'Draf sudah berubah di sesi lain. Muat ulang halaman sebelum mengirim laporan.');
+        if ($state === '42501') throw new PortalError(403, 'Akun tidak mempunyai akses untuk mengajukan laporan ini.');
+        if ($state === '22023') {
+            if (str_contains($msg, 'Catatan perbaikan')) throw new PortalError(422, 'Catatan perbaikan wajib diisi saat mengirim ulang revisi.');
+            if (str_contains($msg, 'Pernyataan')) throw new PortalError(422, 'Centang pernyataan kebenaran data sebelum mengirim laporan.');
+            throw new PortalError(422, 'Data pengajuan laporan tidak valid.');
+        }
+        if ($state === '23514') {
+            if (str_contains($msg, 'Berkas keuangan')) throw new PortalError(422, 'Dokumen keuangan periode berjalan (LPJ) wajib diunggah terlebih dahulu di menu Keuangan.');
+            if (str_contains($msg, 'di luar periode')) throw new PortalError(409, 'Periode pengumpulan laporan belum dibuka atau sudah ditutup.');
+            if (str_contains($msg, 'sudah diajukan') || str_contains($msg, 'permintaan revisi')) throw new PortalError(409, 'Laporan sudah diajukan dan tidak dapat dikirim ulang tanpa permintaan revisi.');
+            if (str_contains($msg, 'belum lengkap')) throw new PortalError(422, 'Isian laporan belum lengkap. Lengkapi seluruh bagian sebelum mengirim laporan.');
+            if (str_contains($msg, 'belum tersimpan')) throw new PortalError(409, 'Simpan draf terlebih dahulu sebelum mengirim laporan.');
+            throw new PortalError(409, 'Laporan tidak dapat diajukan saat ini.');
+        }
+        throw $e;
+    }
+    if (!is_array($result)) throw new PortalError(503, 'Pengajuan laporan belum berhasil diproses.');
+    if (isset($result['draft']) && is_array($result['draft'])) $result['draft'] = normalize_draft($result['draft']);
+    return $result;
 }
 function validate_reviews(array $v): array {
     $ops=['approve-report','revise-report','reject-report','approve-section','revise-section','approve-finance','revise-finance'];
