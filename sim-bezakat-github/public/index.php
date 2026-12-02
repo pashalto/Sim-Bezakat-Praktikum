@@ -22,7 +22,7 @@ try {
 }catch(Throwable $e){[$status,$message]=failure($e);if($status!==401)$GLOBALS['pageError']=$message;}
 $GLOBALS['portalData']=$data;
 ?><!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="<?=h(csrf())?>"><title>SIM-BEZAKAT</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/portal.css"><link rel="stylesheet" href="/assets/native.css"><script src="/assets/portal.js" defer></script><?php if ($page === 'profile'): ?><script src="/assets/profile.js" defer></script><?php endif ?><?php if (in_array($page, ['finance','recap-detail','staff-detail','coordinator-detail','transcript','academic','finance-monitoring'],true)): ?><script src="/assets/finance.js" defer></script><?php endif ?><?php if (!$preview && ($data['user']['role'] ?? '') === 'awardee'): ?><script src="/assets/profile-photo.js" defer></script><?php endif ?><?php if (($data['user']['role'] ?? '') === 'coordinator' && in_array($page, ['dashboard','reviews','academic','finance-monitoring'], true)): ?><script src="/assets/coordinator.js" defer></script><?php endif ?><?php if (in_array($page,['transcript','coordinator-detail','staff-detail','academic'],true)): ?><script src="/assets/khs.js" defer></script><?php endif ?><?php if (in_array($page,['report','recap-detail','staff-detail','coordinator-detail'],true)): ?><script src="/assets/evidence.js" defer></script><?php endif ?></head>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="<?=h(csrf())?>"><title>SIM-BEZAKAT</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/portal.css"><link rel="stylesheet" href="/assets/native.css"><script src="/assets/portal.js" defer></script><?php if ($page === 'profile'): ?><script src="/assets/profile.js" defer></script><?php endif ?><?php if ($page === 'account'): ?><script src="/assets/staff-profile.js" defer></script><?php endif ?><?php if (in_array($page, ['finance','recap-detail','staff-detail','coordinator-detail','transcript','academic','finance-monitoring'],true)): ?><script src="/assets/finance.js" defer></script><?php endif ?><?php if (!$preview && in_array($data['user']['role'] ?? '', ['awardee','coordinator'], true)): ?><script src="/assets/profile-photo.js" defer></script><?php endif ?><?php if (($data['user']['role'] ?? '') === 'coordinator' && in_array($page, ['dashboard','reviews','academic','finance-monitoring'], true)): ?><script src="/assets/coordinator.js" defer></script><?php endif ?><?php if (in_array($page,['transcript','coordinator-detail','staff-detail','academic'],true)): ?><script src="/assets/khs.js" defer></script><?php endif ?><?php if (in_array($page,['report','recap-detail','staff-detail','coordinator-detail'],true)): ?><script src="/assets/evidence.js" defer></script><?php endif ?></head>
 <body class="min-h-screen bg-white text-zinc-950 antialiased"><div id="root" tabindex="-1">
 <?php if(!$data): echo view('LoginPage'); else:
     $account=$data['user'];$state=$data['state'];$profiles=(array)$state['profiles'];$periods=$state['periods'];$activePeriod=$data['activePeriod'];
@@ -112,7 +112,18 @@ try {
                     echo view('KhsRecords',['transcripts'=>$preview ? [] : khs_records($account,$selected['ownerId']),'canVerify'=>!$preview && $account['role']==='coordinator']);
                 } else echo view('AccessDenied');
                 break;
-            case 'account':echo view('StaffAccountPage',$props);break;
+            case 'account':
+                $staffProfile = [];
+                if (!$preview && $account['role'] === 'coordinator') {
+                    try {
+                        $loaded = sql_json('SELECT sim_bezakat.portal_baca_profil_staf(?) AS profile', [$account['id']], 'profile');
+                        if (is_array($loaded)) $staffProfile = $loaded;
+                    } catch (PDOException $e) {
+                        if (($e->errorInfo[0] ?? '') !== '42883') throw $e;
+                    }
+                }
+                echo view('StaffAccountPage', array_merge($props, ['staffProfile' => $staffProfile]));
+                break;
         }
     }
 }catch(Throwable $e){

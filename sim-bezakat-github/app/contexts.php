@@ -12,10 +12,11 @@ function view_context(string $name,array $v): array {
             $entries=count($p['activities'])>0;foreach((array)$p['answers'] as $answer)if(is_array($answer)?count($answer)>0:trim(jstr($answer))!=='')$entries=true;
             return ['sectionIndex'=>$sectionIndex,'draft'=>$p,'confirmed'=>false,'saving'=>false,'deleting'=>false,'deleteError'=>'','eligible'=>$eligible,'canDelete'=>$eligible&&$entries,'section'=>$s,'review'=>$review,'locked'=>$locked,'issues'=>$review['issues']??[],'progress'=>report_completion($p),'persistDraft'=>true,'readOnly'=>$readOnly];
         case 'AllowanceConfirmationCard':
-            $p=$v['period']??null;$now=time();$month=$p['month']??(int)date('n');$year=$p['year']??(int)date('Y');
-            $next=strtotime(sprintf('%04d-%02d-10 00:00:00',$year,$month).' +1 month');
-            $key=$p?$p['ownerId'].':'.$p['id']:null;$confirmed=$key&&isset($_SESSION['receipt'][$key]);
-            return ['available'=>(bool)$p,'selected'=>false,'confirmed'=>$confirmed,'locked'=>!$p||$confirmed,'localReceipt'=>$confirmed];
+            $p=$v['period']??null;
+            $key=$p?$p['ownerId'].':'.$p['id']:null;
+            $confirmed=($p && ($p['allowanceReceived'] ?? null) === true) || ($key && isset($_SESSION['receipt'][$key]));
+            $periodLabel=$p ? helper('periodLabel', $p['month'], $p['year']) : '';
+            return ['available'=>(bool)$p,'selected'=>false,'confirmed'=>$confirmed,'locked'=>!$p||$confirmed,'localReceipt'=>$confirmed,'periodLabel'=>$periodLabel];
         case 'GpaChart':
             $history=$v['history']??[];$values=array_filter($history,fn($x)=>is_int($x)||is_float($x));$yMin=min(2.5,...($values?:[2.5]));$points=[];
             foreach($history as $i=>$value)if($value!==null&&($v['scholarshipStatus']||$value>0))$points[]=['value'=>$value,'index'=>$i,'x'=>52+$i*640/max(7,count($history)-1),'y'=>28+(4-$value)/(4-$yMin)*174];

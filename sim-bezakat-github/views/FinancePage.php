@@ -5,6 +5,13 @@ $preview = $GLOBALS['preview'] ?? false;
 $open = $props['isActivePeriod'] ?? false;
 $month = $period['month'];
 $year = $period['year'];
+$isRevision = ($period['reportStatus'] ?? '') === 'revision';
+$hasCurrentDoc = false;
+$hasDraftReplacement = false;
+foreach ($period['financeDocuments'] as $item) {
+    if (($item['category'] ?? '') === 'current') $hasCurrentDoc = true;
+    if (($item['status'] ?? '') === 'draft') $hasDraftReplacement = true;
+}
 ob_start(); ?>
 <div class="min-w-0">
 <?=view('PageHeading', [
@@ -16,8 +23,30 @@ ob_start(); ?>
 ])?>
 <div class="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
     <?=view('Icon',['name'=>'alert','class'=>'mt-0.5 h-5 w-5 shrink-0 text-amber-700'])?>
-    <p class="text-[11px] leading-5 text-amber-800"><?= $preview ? 'Pratinjau hanya baca. Masuk sebagai awardee untuk mengunggah.' : 'Pilih satu berkas PDF, XLSX, atau XLS per kategori, maksimal 2 MiB. Tekan Unggah untuk menyimpan versinya.' ?></p>
+    <p class="text-[11px] leading-5 text-amber-800"><?= $preview ? 'Pratinjau hanya baca. Masuk sebagai awardee untuk mengunggah.' : ($isRevision ? 'Laporan sedang dalam status perlu perbaikan. Unggah berkas pengganti (PDF/Excel), lalu klik Kirim Ulang ke Koordinator di bawah agar status berubah menjadi Terkirim.' : 'Pilih satu berkas PDF, XLSX, atau XLS per kategori, maksimal 2 MiB. Tekan Unggah untuk menyimpan versinya.') ?></p>
 </div>
+<?php if ($isRevision && !$preview): ?>
+<section data-finance-resubmit-panel class="mb-6 rounded-2xl border <?= $hasDraftReplacement ? 'border-emerald-300 bg-emerald-50/70' : 'border-rose-200 bg-rose-50/60' ?> p-5 shadow-sm">
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div class="min-w-0 flex-1">
+            <p class="text-[10px] font-extrabold uppercase tracking-[.12em] <?= $hasDraftReplacement ? 'text-emerald-800' : 'text-rose-700' ?>">Tindak Lanjut Revisi Keuangan</p>
+            <h2 class="mt-1 text-sm font-extrabold text-slate-900"><?= $hasDraftReplacement ? 'Berkas pengganti siap dikirim ulang ke Koordinator' : 'Unggah berkas pengganti terlebih dahulu' ?></h2>
+            <p class="mt-1 text-xs leading-5 text-slate-600"><?= $hasDraftReplacement ? 'Berkas pengganti sudah tersimpan sebagai draf (Belum dikirim). Tekan tombol Kirim Ulang ke Koordinator agar berkas masuk kembali ke antrean pemeriksaan koordinator.' : 'Pilih dan unggah berkas PDF/Excel pengganti pada kartu di bawah, kemudian kirim ulang ke Koordinator.' ?></p>
+            <div class="mt-3">
+                <label for="finance-resubmit-note" class="block text-[11px] font-bold text-slate-700">Catatan perbaikan (opsional)</label>
+                <input id="finance-resubmit-note" type="text" maxlength="500" data-finance-resubmit-note class="form-input mt-1.5 bg-white text-xs" placeholder="Contoh: Sudah mengunggah ulang LPJ keuangan yang diperbaiki">
+            </div>
+        </div>
+        <div class="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+            <button type="button" data-finance-resubmit data-period="<?=h($period['id'])?>" <?=!$hasCurrentDoc ? 'disabled' : ''?> class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3 text-xs font-extrabold text-white shadow-lg shadow-emerald-200 hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50">
+                <?=view('Icon',['name'=>'check','class'=>'h-4 w-4'])?>
+                <span>Kirim Ulang ke Koordinator</span>
+            </button>
+            <p data-finance-resubmit-status role="status" class="text-[11px] font-semibold text-slate-700"></p>
+        </div>
+    </div>
+</section>
+<?php endif ?>
 <div class="grid gap-6 xl:grid-cols-2">
 <?php foreach ($categories as $category):
     $doc = null;

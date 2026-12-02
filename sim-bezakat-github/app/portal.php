@@ -63,6 +63,11 @@ function portal_session(array $user): array {
     }
     $source=$user['role']==='awardee'?array_map(fn($d)=>array_merge($d,['ownerId'=>$user['id']]),$drafts):$overview['reports'];$periods=[];
     $statuses=['draf'=>'draft','perlu_revisi'=>'revision','disetujui'=>'approved','ditolak'=>'rejected','diajukan'=>'submitted'];
+    $receiptMap=[];
+    foreach(($overview['allowanceReceipts']??[]) as $rc){
+        $rk=(string)($rc['ownerId']??'').':'.(string)($rc['periodId']??'');
+        if($rk!==':')$receiptMap[$rk]=$rc;
+    }
     foreach($source as $entry){
         $details=null;$review=null;
         foreach($overview['reports'] as $r)if((string)$r['ownerId']===(string)$entry['ownerId']&&(string)$r['periodId']===(string)$entry['periodId']){$details=$r;break;}
@@ -74,9 +79,21 @@ function portal_session(array $user): array {
         $snapshotData = isset($details['snapshot'])
             ? profile_from(array_merge($ownerProfile, $details['snapshot'], ['ownerId'=>$entry['ownerId']]), $overview['academics'])
             : null;
-        $periods[]=['id'=>$user['role']==='awardee'?(string)$entry['periodId']:$entry['ownerId'].':'.$entry['periodId'],'reportId'=>$details['reportId']??null,'ownerId'=>(string)$entry['ownerId'],'month'=>$entry['month'],'year'=>$entry['year'],'reportStatus'=>$status,'answers'=>$entry['answers']?:new stdClass(),'activities'=>$entry['activities'],'evidenceImages'=>$details['evidenceImages']??[],'sectionReviews'=>$review['sections']??new stdClass(),'financeDocuments'=>$finance,'reviewHistory'=>$details['reviewHistory']??[],'submittedAt'=>$details['submittedAt']??null,'profileSnapshot'=>$snapshotData];
+        $rKey=(string)$entry['ownerId'].':'.(string)$entry['periodId'];
+        $receipt=$receiptMap[$rKey]??null;
+        $allowanceReceived=array_key_exists('allowanceReceived',$details??[])?$details['allowanceReceived']:null;
+        if($allowanceReceived===null&&$receipt!==null)$allowanceReceived=db_bool($receipt['allowanceReceived']??false);
+        if($allowanceReceived===null&&isset($_SESSION['receipt'][$rKey]))$allowanceReceived=true;
+        $allowanceConfirmedAt=$details['allowanceConfirmedAt']??($receipt['confirmedAt']??null);
+        $periods[]=['id'=>$user['role']==='awardee'?(string)$entry['periodId']:$entry['ownerId'].':'.$entry['periodId'],'reportId'=>$details['reportId']??null,'ownerId'=>(string)$entry['ownerId'],'month'=>$entry['month'],'year'=>$entry['year'],'reportStatus'=>$status,'answers'=>$entry['answers']?:new stdClass(),'activities'=>$entry['activities'],'evidenceImages'=>$details['evidenceImages']??[],'sectionReviews'=>$review['sections']??new stdClass(),'financeDocuments'=>$finance,'reviewHistory'=>$details['reviewHistory']??[],'submittedAt'=>$details['submittedAt']??null,'profileSnapshot'=>$snapshotData,'allowanceReceived'=>$allowanceReceived,'allowanceConfirmedAt'=>$allowanceConfirmedAt];
     }
     $user['scope']=array_map('strval',array_keys($profiles));$user['institution']=$overview['institution']??null;
+    $accPhoto=$overview['accountPhoto']??null;
+    if(is_array($accPhoto)&&!empty($accPhoto['hasPhoto'])){
+        $pv=!empty($accPhoto['photoVersion'])?'&v='.rawurlencode((string)$accPhoto['photoVersion']):'';
+        $user['photoUrl']='/api.php?action=profile-photo&raw=1'.$pv;
+        $user['photoName']=(string)($accPhoto['photoName']??'');
+    }
     return ['user'=>$user,'state'=>['profiles'=>(object)$profiles,'periods'=>$periods,'transcripts'=>$overview['academics']],'drafts'=>$drafts,'activePeriod'=>$overview['activePeriod']];
 }
 function valid_target(array $v): bool {
@@ -252,6 +269,23 @@ function validate_reviews(array $v): array {
 function review_reports(array $user,array $v): void {
     if($user['role']!=='coordinator')throw new PortalError(403,'Hanya koordinator dapat memeriksa laporan.');
     $reviews=validate_reviews($v);$db=database();$db->beginTransaction();
-    try{foreach($reviews as $r)query_one('SELECT sim_bezakat.portal_simpan_pemeriksaan(?,?,?,?,?::jsonb) AS detail',[$user['id'],$v['reportId'],$r['operation'],$r['target'],json_encode($r['issues'],JSON_THROW_ON_ERROR)]);$db->commit();}
-    catch(Throwable $e){$db->rollBack();throw $e;}
+    try{
+        foreach($reviews as $r)query_one('SELECT sim_bezakat.portal_simpan_pemeriksaan(?,?,?,?,?::jsonb) AS detail',[$user['id'],$v['reportId'],$r['operation'],$r['target'],json_encode($r['issues'],JSON_THROW_ON_ERROR)]);
+        $db->commit();
+    }catch(PDOException $e){
+        if($db->inTransaction())$db->rollBack();
+        $state=$e->errorInfo[0]??(string)$e->getCode();
+        $msg=$e->getMessage();
+        if($state==='42501')throw new PortalError(403,'Laporan tidak berada dalam cakupan koordinator atau belum diajukan.');
+        if($state==='23514'){
+            if(str_contains($msg,'tahap lanjutan'))throw new PortalError(409,'Pemeriksaan tidak dapat diubah karena tahap verifikasi LAZ/Kemenag sudah dimulai.');
+            if(str_contains($msg,'Berkas tidak termasuk'))throw new PortalError(409,'Berkas keuangan berubah atau belum masuk pengajuan aktif. Muat ulang halaman sebelum menyimpan pemeriksaan.');
+            if(str_contains($msg,'Catatan revisi'))throw new PortalError(422,'Catatan perbaikan wajib diisi untuk bagian atau dokumen yang ditolak/revisi.');
+            throw new PortalError(409,'Hasil pemeriksaan belum dapat disimpan saat ini. Muat ulang halaman lalu coba kembali.');
+        }
+        throw $e;
+    }catch(Throwable $e){
+        if($db->inTransaction())$db->rollBack();
+        throw $e;
+    }
 }

@@ -59,3 +59,48 @@ function save_profile(array $user, array $input): void {
         };
     }
 }
+
+function validate_staff_profile(array $input): array {
+    $limits = ['fullName'=>150, 'region'=>150, 'phone'=>40, 'email'=>160];
+    if (array_diff(array_keys($input), array_keys($limits)) || array_diff(array_keys($limits), array_keys($input))) {
+        throw new PortalError(422, 'Isian profil koordinator tidak lengkap atau memuat kolom tidak valid.');
+    }
+    foreach ($limits as $key => $max) {
+        if (!is_string($input[$key]) || !mb_check_encoding($input[$key], 'UTF-8')) {
+            throw new PortalError(422, 'Isian profil harus berupa teks yang valid.');
+        }
+        $input[$key] = trim($input[$key]);
+        if (mb_strlen($input[$key]) > $max || preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $input[$key])) {
+            throw new PortalError(422, 'Isian profil terlalu panjang atau mengandung karakter tidak valid.');
+        }
+    }
+    if ($input['fullName'] === '' || $input['region'] === '' || $input['phone'] === '') {
+        throw new PortalError(422, 'Nama lengkap, wilayah binaan, dan nomor telepon wajib diisi.');
+    }
+    if ($input['email'] !== '') {
+        $input['email'] = mb_strtolower($input['email']);
+        if (!preg_match('/^[^\s@]+@[^\s@]+\.[^\s@]+$/', $input['email'])) {
+            throw new PortalError(422, 'Format email kontak tidak valid.');
+        }
+    }
+    return $input;
+}
+
+function save_staff_profile(array $user, array $input): array {
+    if ($user['role'] !== 'coordinator') throw new PortalError(403, 'Hanya koordinator yang dapat mengubah profil ini.');
+    $clean = validate_staff_profile($input);
+    try {
+        $saved = sql_json('SELECT sim_bezakat.portal_simpan_profil_staf(?,?::jsonb) AS profile', [
+            $user['id'], json_encode($clean, JSON_THROW_ON_ERROR),
+        ], 'profile');
+        return is_array($saved) ? $saved : $clean;
+    } catch (PDOException $error) {
+        $state = $error->errorInfo[0] ?? (string)$error->getCode();
+        throw match ($state) {
+            '23505' => new PortalError(409, 'Email kontak tersebut sudah digunakan akun lain.'),
+            '22023','23514' => new PortalError(422, 'Isian profil koordinator tidak valid.'),
+            '42883' => new PortalError(503, 'Migrasi database 019 belum diterapkan untuk fitur edit profil koordinator.'),
+            default => $error,
+        };
+    }
+}

@@ -44,6 +44,9 @@ async function financeRefresh(form) {
   const card = updated.querySelector('[data-finance-category="'+form.dataset.category+'"]');
   if (!page.ok || !card) throw new Error('Muat ulang halaman untuk melihat keadaan dokumen terbaru.');
   form.closest('section').replaceWith(card);
+  const currentPanel = document.querySelector('[data-finance-resubmit-panel]');
+  const nextPanel = updated.querySelector('[data-finance-resubmit-panel]');
+  if (currentPanel && nextPanel) currentPanel.replaceWith(nextPanel);
 }
 document.addEventListener('submit', async event => {
   const form = event.target;
@@ -58,7 +61,10 @@ document.addEventListener('submit', async event => {
     const result = await financeRequest('/api.php?action=finance-upload', {method:'POST', headers:financeHeaders(),body:JSON.stringify({periodId:form.dataset.period,category:form.dataset.category,name:file.name,content:await readFinanceFile(file)})});
     saved = true;
     await financeRefresh(form);
-    toast('Versi ' + result.version + ' berhasil disimpan.');
+    const hasResubmitPanel = !!document.querySelector('[data-finance-resubmit-panel]');
+    toast(hasResubmitPanel
+      ? 'Versi ' + result.version + ' tersimpan. Tekan "Kirim Ulang ke Koordinator" untuk mengirim berkas revisi.'
+      : 'Versi ' + result.version + ' berhasil disimpan.');
   } catch (error) {
     if (saved) form.dataset.refreshRequired = '1';
     status.textContent = (saved ? 'Dokumen berhasil disimpan. ' : '') + error.message;
@@ -109,6 +115,38 @@ document.addEventListener('click', async event => {
         await financeRefresh(target.form).catch(() => {});
       }
     } finally { financeLock(false); }
+    return;
+  }
+  const resubmitBtn = event.target.closest('button[data-finance-resubmit]');
+  if (resubmitBtn && !resubmitBtn.disabled && !financeBusy) {
+    const panel = resubmitBtn.closest('[data-finance-resubmit-panel]');
+    const noteInput = panel?.querySelector('[data-finance-resubmit-note]');
+    const statusEl = panel?.querySelector('[data-finance-resubmit-status]');
+    const labelSpan = resubmitBtn.querySelector('span');
+    const origLabel = labelSpan ? labelSpan.textContent : resubmitBtn.textContent;
+    financeLock(true);
+    resubmitBtn.disabled = true;
+    if (labelSpan) labelSpan.textContent = 'Mengirim...';
+    if (statusEl) { statusEl.textContent = 'Mengirim ulang berkas ke koordinator…'; statusEl.removeAttribute('role'); }
+    try {
+      await financeRequest('/api.php?action=finance-resubmit', {
+        method: 'POST',
+        headers: financeHeaders(),
+        body: JSON.stringify({
+          periodId: resubmitBtn.dataset.period,
+          revisionNote: (noteInput?.value || '').trim(),
+        }),
+      });
+      toast('Berkas keuangan pengganti berhasil dikirim ulang ke koordinator.');
+      location.reload();
+    } catch (error) {
+      const msg = error.message || 'Berkas belum berhasil dikirim ulang.';
+      if (statusEl) { statusEl.textContent = msg; statusEl.setAttribute('role', 'alert'); }
+      toast(msg);
+      resubmitBtn.disabled = false;
+      if (labelSpan) labelSpan.textContent = origLabel;
+      financeLock(false);
+    }
     return;
   }
   const button = event.target.closest('button[data-finance-download]');

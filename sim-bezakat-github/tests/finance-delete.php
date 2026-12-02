@@ -13,4 +13,20 @@ foreach ([['ownerId'=>'other'],['category'=>'other'],['documentId'=>1],['documen
 }
 $rejected=false;try{finance_delete(['role'=>'coordinator']);}catch(PortalError $e){$rejected=$e->status===403;}
 finance_check($rejected,'coordinator cannot delete awardee documents');
+
+$resubmitValid=['periodId'=>'-1','revisionNote'=>'LPJ sudah diperbaiki'];
+finance_check(finance_resubmit_input($resubmitValid)===$resubmitValid,'valid finance resubmit payload passes');
+finance_check(finance_resubmit_input(['periodId'=>'-1'])['revisionNote']==='','optional finance resubmit note defaults to empty string');
+foreach ([['periodId'=>'abc'],['periodId'=>'-1','extra'=>'x'],['periodId'=>'-1','revisionNote'=>str_repeat('a',2001)]] as $bad) {
+ $rejected=false;try{finance_resubmit_input($bad);}catch(PortalError $e){$rejected=$e->status===422;}
+ finance_check($rejected,'reject invalid finance resubmit '.json_encode(array_keys($bad)));
+}
+$rejected=false;try{finance_resubmit(['role'=>'coordinator']);}catch(PortalError $e){$rejected=$e->status===403;}
+finance_check($rejected,'coordinator cannot resubmit awardee finance');
+
+$revHtml = view('FinancePage', [
+ 'period'=>['id'=>'-1','month'=>11,'year'=>2026,'reportStatus'=>'revision','financeDocuments'=>[['id'=>'55','category'=>'current','name'=>'lpj-revisi.pdf','size'=>10240,'uploadedAt'=>'2026-12-02T10:00:00Z','version'=>2,'status'=>'draft']]],
+ 'isActivePeriod'=>true,
+])->value;
+finance_check(str_contains($revHtml,'data-finance-resubmit-panel') && str_contains($revHtml,'Kirim Ulang ke Koordinator'),'FinancePage renders resubmit panel for revision status');
 echo "$checks checks passed\n";

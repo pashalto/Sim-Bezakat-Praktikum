@@ -36,6 +36,15 @@ try{
         save_profile($user, request_body());
         json_response(['ok'=>true]);
     }
+    if ($action === 'staff-profile') {
+        if ($method !== 'PUT') {
+            header('Allow: PUT');
+            throw new PortalError(405, 'Metode tidak diizinkan.');
+        }
+        require dirname(__DIR__).'/app/profile.php';
+        $saved = save_staff_profile($user, request_body());
+        json_response(['ok'=>true, 'profile'=>$saved]);
+    }
     if ($action === 'profile-photo') {
         require dirname(__DIR__).'/app/profile-photo.php';
         profile_photo($user, $method);
@@ -44,24 +53,36 @@ try{
         require dirname(__DIR__).'/app/evidence.php';
         report_evidence($user, $method);
     }
-    if ($action === 'finance-upload' || $action === 'finance-download' || $action === 'finance-delete') {
+    if ($action === 'finance-upload' || $action === 'finance-download' || $action === 'finance-delete' || $action === 'finance-resubmit') {
         require dirname(__DIR__).'/app/finance.php';
-        $allowed = match($action) { 'finance-upload'=>'POST', 'finance-delete'=>'DELETE', default=>'GET' };
+        $allowed = match($action) { 'finance-upload','finance-resubmit'=>'POST', 'finance-delete'=>'DELETE', default=>'GET' };
         if ($method !== $allowed) {
             header('Allow: '.$allowed);
             throw new PortalError(405, 'Metode tidak diizinkan.');
         }
         if ($action === 'finance-upload') finance_upload($user);
+        if ($action === 'finance-resubmit') finance_resubmit($user);
         if ($action === 'finance-delete') finance_delete($user);
         finance_download($user);
     }
     if($action==='receipt'&&$method==='POST'){
         $input=request_body();$session=portal_session($user);
         if($user['role']!=='awardee')throw new PortalError(403,'Akses ditolak.');
-        $period=null;foreach($session['drafts'] as $d)if($d['periodId']===($input['periodId']??null)&&$d['isOpen'])$period=$d;
-        if(!$period)throw new PortalError(409,'Periode konfirmasi sudah berakhir.');
-        // This feature was a local browser simulation in the source. Still no DB claim.
-        $_SESSION['receipt'][$user['id'].':'.$period['periodId']]=true;json_response(['ok'=>true,'simulation'=>true]);
+        $targetId=(string)($input['periodId']??'');
+        if(!preg_match('/^-?\d{1,18}$/D',$targetId))throw new PortalError(422,'Periode konfirmasi tidak valid.');
+        $period=null;
+        foreach($session['drafts'] as $d){
+            if((string)$d['periodId']===$targetId && (!empty($d['isOpen']) || !empty($d['reportId']))){$period=$d;break;}
+        }
+        if(!$period)throw new PortalError(409,'Periode konfirmasi belum tersedia atau sudah berakhir.');
+        $receipt=null;
+        try{
+            $receipt=sql_json('SELECT sim_bezakat.portal_konfirmasi_uang_bulanan(?::bigint,?::bigint) AS receipt',[$user['id'],$period['periodId']],'receipt');
+        }catch(PDOException $e){
+            if(($e->errorInfo[0]??'')!=='42883')throw $e;
+        }
+        $_SESSION['receipt'][$user['id'].':'.$period['periodId']]=true;
+        json_response(['ok'=>true,'receipt'=>$receipt]);
     }
     if($action==='session'&&$method==='GET')json_response(portal_session($user));
     if($action==='drafts'){

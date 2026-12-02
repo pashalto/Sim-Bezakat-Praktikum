@@ -117,3 +117,41 @@ function finance_delete(array $user): never {
     }
     json_response(['id'=>$result['id'], 'category'=>$input['category'], 'historyRetained'=>db_bool($result['history_retained'])]);
 }
+
+function finance_resubmit_input(array $input): array {
+    if (array_diff(array_keys($input), ['periodId','revisionNote'])
+        || !is_string($input['periodId'] ?? null) || !preg_match('/^-?\d{1,18}$/D', $input['periodId'])) {
+        throw new PortalError(422, 'Periode pengiriman ulang keuangan tidak valid.');
+    }
+    $note = $input['revisionNote'] ?? '';
+    if (!is_string($note) || !mb_check_encoding($note, 'UTF-8') || mb_strlen(trim($note)) > 2000) {
+        throw new PortalError(422, 'Catatan perbaikan maksimal 2000 karakter.');
+    }
+    return ['periodId' => $input['periodId'], 'revisionNote' => trim($note)];
+}
+
+function finance_resubmit(array $user): never {
+    if ($user['role'] !== 'awardee') throw new PortalError(403, 'Hanya awardee yang dapat mengirim ulang berkas keuangan.');
+    $input = finance_resubmit_input(request_body());
+    try {
+        $result = sql_json(
+            'SELECT sim_bezakat.portal_kirim_ulang_keuangan(?::bigint,?::bigint,?::text) AS submission',
+            [$user['id'], $input['periodId'], $input['revisionNote'] !== '' ? $input['revisionNote'] : null],
+            'submission'
+        );
+    } catch (PDOException $error) {
+        $state = $error->errorInfo[0] ?? (string)$error->getCode();
+        $msg = $error->getMessage();
+        if ($state === '42501') throw new PortalError(403, 'Akun tidak memiliki akses untuk mengirim ulang berkas ini.');
+        if ($state === '42883') throw new PortalError(503, 'Migrasi database 019 belum diterapkan untuk kirim ulang revisi keuangan.');
+        if ($state === '22023') throw new PortalError(422, 'Catatan perbaikan terlalu panjang atau tidak valid.');
+        if ($state === '23514') {
+            if (str_contains($msg, 'periode berjalan')) throw new PortalError(422, 'Unggah berkas keuangan periode berjalan (LPJ) terlebih dahulu sebelum mengirim ulang.');
+            if (str_contains($msg, 'perlu perbaikan')) throw new PortalError(409, 'Laporan tidak sedang dalam status perlu perbaikan.');
+            if (str_contains($msg, 'belum lengkap')) throw new PortalError(422, 'Lengkapi seluruh bagian laporan bulanan terlebih dahulu sebelum mengirim ulang.');
+            throw new PortalError(409, 'Berkas keuangan belum dapat dikirim ulang saat ini.');
+        }
+        throw $error;
+    }
+    json_response(['ok' => true, 'submission' => $result]);
+}

@@ -267,6 +267,24 @@ function reviewActions(){const actions=[];for(const s of data.sections){const r=
 function updateReviewReady(){const ready=!!reviewActions();$$('[data-action=submit-reviews]').forEach(b=>b.disabled=!ready);let sections=0,finance=0;for(const s of data.sections)if(pending.has(s.key)||['approved','revision'].includes(report.sectionReviews[s.key]?.status))sections++;for(const d of report.financeDocuments)if(pending.has(d.id)||['approved','revision'].includes(d.status))finance++;
  $$('[data-review-count=sections]').forEach(el=>el.textContent='Bagian: '+sections+'/'+data.sections.length);$$('[data-review-count=finance]').forEach(el=>el.textContent='Dokumen: '+finance+'/'+report.financeDocuments.length);$$('[data-review-complete]').forEach(el=>{el.textContent=ready?'Siap dikirim':'Belum lengkap';el.className='rounded-lg px-3 py-2 text-[9px] font-extrabold '+(ready?'bg-emerald-700 text-white':'bg-slate-100 text-slate-500');});}
 async function editableReviews(){if($('[data-action=submit-reviews]'))return;const url=new URL(location.href);url.searchParams.set('edit','1');const response=await fetch(url);const doc=new DOMParser().parseFromString(await response.text(),'text/html');const main=$('#portal-main',doc);if(!main)throw new Error('Gagal membuka pemeriksaan.');$('#portal-main').replaceWith(main);history.replaceState({},'',url);}
+async function submitCoordinatorReviews(triggerButton){
+  if(data.preview)throw new Error('Pratinjau hanya baca. Pemeriksaan disimpan ke PostgreSQL setelah login.');
+  const actions=reviewActions();
+  if(!actions)throw new Error('Periksa seluruh bagian dan dokumen sebelum menyimpan.');
+  const revisions=actions.filter(a=>a.operation.startsWith('revise')).length;
+  const operation=finalDecision==='rejected'?'reject-report':revisions?'revise-report':'approve-report';
+  actions.push({operation,target:'report',issues:operation==='approve-report'?[]:[{questionId:'report',reason:finalDecision==='rejected'?finalReason:`${revisions} bagian atau dokumen memerlukan perbaikan.`}]});
+  const btns=$$('[data-action=submit-reviews],[data-action=finish-edit]');
+  btns.forEach(b=>b.disabled=true);
+  try{
+    await api('reviews','POST',{reportId:report.reportId,reviews:actions});
+    pending.clear();finalDecision=null;finalReason='';
+    const url=new URL(location.href);url.searchParams.delete('edit');location.href=url;
+  }finally{
+    btns.forEach(b=>b.disabled=false);
+    updateReviewReady();
+  }
+}
 document.addEventListener('submit',async event=>{
   if(data)return;const form=event.target;if(!form.matches('form'))return;event.preventDefault();if(busy)return;busy=true;const button=$('button:not([type=button])',form);button.disabled=true;
   try{const v=new FormData(form);const r=await api('login','POST',{idBeasiswa:v.get('idBeasiswa'),password:v.get('password')});$('meta[name="csrf-token"]').content=r.csrf;location.href='/';}
@@ -331,7 +349,14 @@ document.addEventListener('click',async event=>{
    case 'close-dialog':if(!submitting)button.closest('dialog').close();break;
    case 'clear-draft':await save(true);break;
    case 'receipt-dialog':$('#receipt-dialog-title').closest('dialog').showModal();break;
-   case 'confirm-receipt':if(data.preview){toast('Konfirmasi ini hanya simulasi pada versi asal.');button.closest('dialog').close();break;}await api('receipt','POST',{periodId:data.period.id});location.reload();break;
+   case 'confirm-receipt':{
+     if(data.preview){toast('Konfirmasi ini hanya simulasi pada versi asal.');button.closest('dialog').close();break;}
+     const targetPeriodId=button.dataset.receiptPeriod||data.period?.id||data.drafts.find(d=>d.isOpen)?.periodId;
+     if(!targetPeriodId)throw new Error('Periode konfirmasi tidak ditemukan.');
+     button.disabled=true;
+     try{await api('receipt','POST',{periodId:targetPeriodId});location.reload();}finally{button.disabled=false;}
+     break;
+   }
    case 'add-activity':{
      if(report.activities.length>=30)throw new Error('Maksimal 30 kegiatan.');const id='activity-'+crypto.randomUUID();
      const activity={id,name:'',type:'',role:'',description:'',evidence:''};report.activities.push(activity);markDirty(800);
@@ -340,6 +365,14 @@ document.addEventListener('click',async event=>{
    case 'remove-activity':report.activities=report.activities.filter(a=>a.id!==button.dataset.activity);renderActivities();refreshDeleteButton();markDirty(800);break;
    case 'print':window.open('/export.php?period='+encodeURIComponent(data.period.id),'_blank','noopener');break;
    case 'edit-review':{const u=new URL(location.href);u.searchParams.set('edit','1');location.href=u;break;}
+   case 'finish-edit':{
+     if(pending.size>0||finalDecision!==null){
+       await submitCoordinatorReviews(button);
+     }else{
+       const u=new URL(location.href);u.searchParams.delete('edit');location.href=u;
+     }
+     break;
+   }
    case 'review-section':{const editor=$$('[data-review-editor]').find(e=>e.dataset.reviewEditor===button.dataset.target);editor.hidden=!editor.hidden;break;}
    case 'review-finance':{const editor=$$('[data-finance-editor]').find(e=>e.dataset.financeEditor===button.dataset.target);editor.hidden=!editor.hidden;break;}
    case 'choose-reason':{const editor=button.closest('[data-review-editor],[data-finance-editor]');$('textarea',editor).value=button.dataset.reason;break;}
@@ -355,11 +388,7 @@ document.addEventListener('click',async event=>{
      const reason=$('textarea[data-review-field=reject-reason]').value.trim();if(!reason)throw new Error('Tulis alasan penolakan terlebih dahulu.');
      for(const s of data.sections)markReview($$('[data-action=approve-section]').find(b=>b.dataset.target===s.key),'revise-section',s.questions.map(q=>({questionId:q.id,reason})),true);for(const d of report.financeDocuments)markReview($$('[data-action=approve-finance]').find(b=>b.dataset.target===d.id),'revise-finance',[{questionId:d.id,reason}],true);finalDecision='rejected';finalReason=reason;$('[data-reject-editor]').hidden=true;updateReviewReady();toast('Draft penolakan siap. Tekan Kirim Semua Hasil Pemeriksaan untuk menyimpan.');break;
    }
-   case 'submit-reviews':{
-     if(data.preview)throw new Error('Pratinjau hanya baca. Pemeriksaan disimpan ke PostgreSQL setelah login.');const actions=reviewActions();if(!actions)throw new Error('Periksa seluruh bagian dan dokumen sebelum mengirim.');
-     const revisions=actions.filter(a=>a.operation.startsWith('revise')).length;const operation=finalDecision==='rejected'?'reject-report':revisions?'revise-report':'approve-report';actions.push({operation,target:'report',issues:operation==='approve-report'?[]:[{questionId:'report',reason:finalDecision==='rejected'?finalReason:`${revisions} bagian atau dokumen memerlukan perbaikan.`}]});
-     button.disabled=true;try{await api('reviews','POST',{reportId:report.reportId,reviews:actions});const url=new URL(location.href);url.searchParams.delete('edit');location.href=url;}finally{button.disabled=false;}break;
-   }
+   case 'submit-reviews':await submitCoordinatorReviews(button);break;
    default:toast('Fitur ini belum terhubung pada versi PostgreSQL asal.');
   }
  }catch(error){toast(error.message||'Operasi gagal.');}

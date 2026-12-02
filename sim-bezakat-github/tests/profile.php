@@ -118,6 +118,7 @@ profile_check($xpathLaz->query('//select[@name="sponsorId"]/option[@disabled]')-
 
 $exportPeriod = [
     'id'=>'1','ownerId'=>'-101','month'=>11,'year'=>2026,'reportStatus'=>'submitted','submittedAt'=>'2026-12-01T10:00:00+07:00',
+    'allowanceReceived'=>true,'allowanceConfirmedAt'=>'2026-12-01T11:30:00+07:00',
     'answers'=>['executive_summary'=>'Ringkasan uji','organization_evidence'=>''],
     'activities'=>[['id'=>'a1','name'=>'Panitia Zakat','type'=>'Sosial','role'=>'Ketua','description'=>'Uraian','evidence'=>'']],
     'evidenceImages'=>[
@@ -134,7 +135,37 @@ $exportProfile = profile_from([
     'registrationNumber'=>'BZI-251-0000055','sponsor'=>'LAZ Dompet Dhuafa Republika','scholarshipStatus'=>'aktif',
 ]);
 $exportHtml = view('Export', ['period'=>$exportPeriod, 'profile'=>$exportProfile])->value;
-foreach (['Bogor, 1 Januari 2005','Perempuan','Jl. KTP No. 1 Bogor','Kos','Jl. Domisili No. 2 Depok','Budi Wali','081234567890','IG: @ayu','Universitas Indonesia','LAZ Dompet Dhuafa Republika','LAMPIRAN FOTO DOKUMENTASI','kegiatan-1.jpg','panitia-2.png','break-inside:avoid','page-break-inside:avoid'] as $needle) {
+foreach (['Bogor, 1 Januari 2005','Perempuan','Jl. KTP No. 1 Bogor','Kos','Jl. Domisili No. 2 Depok','Budi Wali','081234567890','IG: @ayu','Universitas Indonesia','LAZ Dompet Dhuafa Republika','Sudah diterima (Periode November 2026)','LAMPIRAN FOTO DOKUMENTASI','kegiatan-1.jpg','panitia-2.png','break-inside:avoid','page-break-inside:avoid'] as $needle) {
     profile_check(str_contains($exportHtml, $needle), 'export PDF contains '.$needle);
 }
+
+$allowanceHtml = view('AllowanceConfirmationCard', ['period'=>['id'=>'-1','ownerId'=>'-101','month'=>11,'year'=>2026,'allowanceReceived'=>null]])->value;
+profile_check(str_contains($allowanceHtml, 'November 2026') && !str_contains($allowanceHtml, 'Oktober 2026'), 'allowance confirmation card syncs to active month November 2026');
+profile_check(str_contains($allowanceHtml, 'data-receipt-period="-1"'), 'allowance confirmation dialog carries exact period id');
+
+$staffValid = ['fullName'=>'Nadia Pembina','region'=>'Jawa Barat','phone'=>'081299990000','email'=>'NADIA@EXAMPLE.ID'];
+$staffClean = validate_staff_profile($staffValid);
+profile_check($staffClean['email'] === 'nadia@example.id', 'staff email normalized to lowercase');
+foreach ([['fullName'=>''],['region'=>''],['phone'=>''],['email'=>'bukan-email'],['extra'=>'x']] as $badStaff) {
+    $rejected = false;
+    try { validate_staff_profile(array_replace($staffValid, $badStaff)); } catch (PortalError $e) { $rejected = $e->status === 422; }
+    profile_check($rejected, 'invalid staff profile rejected for '.implode(',', array_keys($badStaff)));
+}
+
+$coordAccount = ['id'=>'10','username'=>'BZI-251-0000001','name'=>'Nadia Pembina','role'=>'coordinator','roleLabel'=>'Koordinator Beasiswa','scope'=>['2','3'],'institution'=>null,'photoUrl'=>'/api.php?action=profile-photo&raw=1&v=12'];
+$staffPageHtml = view('StaffAccountPage', ['account'=>$coordAccount,'staffProfile'=>$staffClean + ['code'=>'KOOR-01','photoName'=>'nadia.jpg']])->value;
+foreach (['data-staff-profile-form','data-photo-input','data-own-avatar','name="fullName"','name="region"','name="phone"','name="email"','Simpan Perubahan'] as $needle) {
+    profile_check(str_contains($staffPageHtml, $needle), 'StaffAccountPage contains '.$needle);
+}
+
+$_GET['edit'] = '1';
+$detailHtml = view('StaffPeriodDetail', [
+    'account'=>$coordAccount,
+    'period'=>array_merge($exportPeriod, ['reportStatus'=>'revision','reportId'=>'100']),
+    'profile'=>$exportProfile,
+    'connected'=>true,
+    'persistReview'=>true,
+])->value;
+unset($_GET['edit']);
+profile_check(str_contains($detailHtml, 'data-action="finish-edit"'), 'StaffPeriodDetail uses finish-edit action when editing');
 echo $checks.' profile checks passed'.PHP_EOL;

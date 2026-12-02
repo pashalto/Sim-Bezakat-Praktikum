@@ -4,16 +4,27 @@ declare(strict_types=1);
 const PROFILE_PHOTO_LIMIT = 2097152;
 
 function profile_photo(array $user, string $method): never {
+    $isStaff = in_array($user['role'], ['coordinator','institution','ministry'], true);
     if ($method === 'GET') {
         $owner = $_GET['owner'] ?? null;
-        if ($owner === null || $owner === '') {
-            if ($user['role'] !== 'awardee') throw new PortalError(400, 'Parameter pemilik foto wajib diisi.');
-            $owner = $user['id'];
+        $selfStaff = $isStaff && ($owner === null || $owner === '' || (string)$owner === (string)$user['id']);
+        if ($selfStaff) {
+            try {
+                $photo = query_one('SELECT * FROM sim_bezakat.portal_baca_foto_staf(?::bigint)', [$user['id']]);
+            } catch (PDOException $e) {
+                if (($e->errorInfo[0] ?? '') === '42883') $photo = null;
+                else throw $e;
+            }
+        } else {
+            if ($owner === null || $owner === '') {
+                if ($user['role'] !== 'awardee') throw new PortalError(400, 'Parameter pemilik foto wajib diisi.');
+                $owner = $user['id'];
+            }
+            if (!is_string($owner) || !preg_match('/^-?[1-9][0-9]{0,17}$/D', $owner)) {
+                throw new PortalError(400, 'ID awardee tidak valid.');
+            }
+            $photo = query_one('SELECT * FROM sim_bezakat.portal_baca_foto_awardee(?::bigint,?::bigint)', [$user['id'], $owner]);
         }
-        if (!is_string($owner) || !preg_match('/^-?[1-9][0-9]{0,17}$/D', $owner)) {
-            throw new PortalError(400, 'ID awardee tidak valid.');
-        }
-        $photo = query_one('SELECT * FROM sim_bezakat.portal_baca_foto_awardee(?::bigint,?::bigint)', [$user['id'], $owner]);
         if (($_GET['raw'] ?? '') === '1') {
             if (!$photo || empty($photo['konten']) || !in_array($photo['mime'] ?? '', ['image/jpeg','image/png','image/webp'], true)) {
                 http_response_code(404);
@@ -31,7 +42,9 @@ function profile_photo(array $user, string $method): never {
         }
         json_response(['photo' => $photo ?: null]);
     }
-    if ($user['role'] !== 'awardee') throw new PortalError(403, 'Hanya awardee yang dapat mengubah foto profil miliknya.');
+    if (!in_array($user['role'], ['awardee','coordinator','institution','ministry'], true)) {
+        throw new PortalError(403, 'Akun tidak diizinkan mengubah foto profil.');
+    }
     if ($method !== 'POST') {
         header('Allow: GET, POST');
         throw new PortalError(405, 'Metode tidak diizinkan.');
@@ -59,7 +72,19 @@ function profile_photo(array $user, string $method): never {
         'image/webp' => unpack('V', substr($bytes, 4, 4))[1] === strlen($bytes) - 8,
     };
     if (!$complete || !$info[0] || !$info[1]) throw new PortalError(422, 'Gambar tidak lengkap atau rusak.');
-    query_one("SELECT sim_bezakat.portal_simpan_foto(?,?,?,decode(?,'base64'))",
-        [$user['id'], $name, $mime, $input['content']]);
+    if ($user['role'] === 'awardee') {
+        query_one("SELECT sim_bezakat.portal_simpan_foto(?,?,?,decode(?,'base64'))",
+            [$user['id'], $name, $mime, $input['content']]);
+    } else {
+        try {
+            query_one("SELECT sim_bezakat.portal_simpan_foto_staf(?,?,?,decode(?,'base64'))",
+                [$user['id'], $name, $mime, $input['content']]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[0] ?? '') === '42883') {
+                throw new PortalError(503, 'Migrasi database 019 belum diterapkan untuk fitur foto profil koordinator.');
+            }
+            throw $e;
+        }
+    }
     json_response(['ok'=>true]);
 }

@@ -188,6 +188,16 @@ $photoUrl = helper('safePdfPhotoUrl', jget($profile, 'photoUrl') ?: jget($report
 $photo = (jtruth($photoUrl) ? ('<img class="profile-photo" src="' . h($photoUrl) . '" alt="Foto terbaru ' . h(jget($reportProfile, 'fullName')) . '">') : '<div class="photo-placeholder"><span>FOTO TERBARU</span><small>Belum tersedia</small></div>');
 $submittedAt = (jtruth(jget($period, 'submittedAt')) ? helper('formatDateTime', jget($period, 'submittedAt')) : 'Belum dikirim');
 $generatedAt = helper('longDateTime');
+$periodLabelText = helper('periodLabel', jget($period, 'month'), jget($period, 'year'));
+$allowanceRaw = jget($period, 'allowanceReceived');
+$allowanceAt = jget($period, 'allowanceConfirmedAt');
+if ($allowanceRaw === true) {
+    $allowanceDisplay = 'Sudah diterima (Periode ' . $periodLabelText . ')' . ($allowanceAt ? ' · dikonfirmasi ' . helper('formatDateTime', $allowanceAt) . ' WIB' : '');
+} elseif ($allowanceRaw === false) {
+    $allowanceDisplay = 'Belum diterima (Periode ' . $periodLabelText . ')';
+} else {
+    $allowanceDisplay = 'Belum dikonfirmasi';
+}
 
 return new Html(('<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><title>SIM-BEZAKAT · ' . h(helper('periodLabel', jget($period, 'month'), jget($period, 'year'))) . '</title>
@@ -216,10 +226,10 @@ table{width:100%;border-collapse:collapse}.form-table tr,.evidence-table tr{brea
     <h2 class="cover-name">' . h(jget($reportProfile, 'fullName')) . '</h2>
     <p class="cover-registration">' . h(jget($reportProfile, 'registrationNumber')) . ' · ' . h(jget($reportProfile, 'university')) . '</p>
     <dl class="cover-meta">
-      <dt>Periode asesmen</dt><dd>' . h(helper('periodLabel', jget($period, 'month'), jget($period, 'year'))) . '</dd>
+      <dt>Periode asesmen</dt><dd>' . h($periodLabelText) . '</dd>
       <dt>Tanggal pengiriman</dt><dd>' . h($submittedAt) . '</dd>
       <dt>Status laporan</dt><dd><span class="status-pill">' . h($exportedStatusLabel) . '</span></dd>
-      <dt>Dana diterima</dt><dd>' . (jget($period, 'allowanceReceived') === null ? '—' : (jtruth(jget($period, 'allowanceReceived')) ? 'Ya' : 'Tidak')) . '</dd>
+      <dt>Dana diterima</dt><dd>' . h($allowanceDisplay) . '</dd>
     </dl>
   </div>
 </section>
@@ -248,6 +258,7 @@ table{width:100%;border-collapse:collapse}.form-table tr,.evidence-table tr{brea
 </section>
 <section>
   <div class="section-heading"><span>L.</span><div><h2>LAPORAN KEUANGAN &amp; LAMPIRAN</h2><p>Dokumen realisasi dan rencana penggunaan dana</p></div></div>
+  <p class="document-note" style="margin:0 0 3mm"><strong>Konfirmasi uang bulanan (' . h($periodLabelText) . '):</strong> ' . h($allowanceDisplay) . '</p>
   <table class="evidence-table"><thead><tr><th>No.</th><th>Kategori</th><th>Dokumen</th><th>Hasil pemeriksaan</th></tr></thead><tbody>' . $finance . '</tbody></table>
 </section>
 <section>
